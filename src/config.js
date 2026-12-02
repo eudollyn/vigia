@@ -30,6 +30,12 @@ function faixaSilencio(txt) {
   return m ? [Number(m[1]), Number(m[2])] : null;
 }
 
+export function resolverMotorVoz(motor, chave) {
+  const escolhido = String(motor || 'auto').trim().toLowerCase();
+  if (['google', 'microsoft', 'windows'].includes(escolhido)) return escolhido;
+  return String(chave || '').trim() ? 'google' : 'microsoft';
+}
+
 export const config = {
   email: {
     usuario: (e.EMAIL_USUARIO || '').trim(),
@@ -51,7 +57,7 @@ export const config = {
   vozNome: (e.VOZ_NOME || 'Microsoft Maria Desktop').trim(),
   vozVelocidade: num(e.VOZ_VELOCIDADE, 1),
   // motor da voz: google (Gemini TTS, precisa de GEMINI_API_KEY) ou windows
-  vozMotor: (e.VOZ_MOTOR || (e.GEMINI_API_KEY ? 'google' : 'windows')).trim().toLowerCase(),
+  vozMotor: resolverMotorVoz(e.VOZ_MOTOR, e.GEMINI_API_KEY),
   vozGoogle: (e.VOZ_GOOGLE || 'Kore').trim(),
   // voz Microsoft (VOZ_MOTOR=microsoft): pt-BR-FranciscaNeural, pt-BR-ThalitaMultilingualNeural, pt-BR-AntonioNeural
   vozMs: (e.VOZ_MICROSOFT || 'pt-BR-FranciscaNeural').trim(),

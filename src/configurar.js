@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { RAIZ, DADOS } from './config.js';
+import { RAIZ, DADOS, resolverMotorVoz } from './config.js';
 
 const PORTA = Number(process.env.CONFIGURAR_PORTA) || 8770;
 const TOKEN = crypto.randomBytes(16).toString('hex');
@@ -132,7 +132,18 @@ async function testarEmail({ usuario, senha, host, porta }) {
     return { ok: false, msg: `Não conectou: ${e.message}` };
   } finally { try { c.close(); } catch {} }
 }
-async function gerarVoz({ texto, voz }) {
+async function gerarVoz({ texto, voz, motor, chave }) {
+  const env = lerEnv();
+  chave = String(chave || env.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '').trim();
+  const escolhido = resolverMotorVoz(motor || env.VOZ_MOTOR, chave);
+  if (escolhido === 'google') {
+    const { vozGoogle } = await import('./voz-google.js');
+    const nome = /^[a-zA-Z]{2,40}$/.test(voz || '') ? voz : env.VOZ_GOOGLE || 'Kore';
+    return vozGoogle(String(texto || 'Olá!').slice(0, 300), {
+      chave, voz: nome, modelo: env.VOZ_GOOGLE_MODELO || 'gemini-3.8-flash-tts', estilo: env.VOZ_ESTILO || '',
+    });
+  }
+  if (escolhido === 'windows') throw new Error('Selecione a voz do navegador para a prévia Windows.');
   const { vozMicrosoft } = await import('./voz-microsoft.js');
   return vozMicrosoft(String(texto || 'Olá!').slice(0, 300), /^[a-z]{2}-[A-Z]{2}-\w+Neural$/.test(voz || '') ? voz : 'pt-BR-FranciscaNeural');
 }

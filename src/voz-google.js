@@ -15,23 +15,27 @@ function wav(pcm, taxa = 24000) {
   return Buffer.concat([h, pcm]);
 }
 
-async function gerar(texto, modelo) {
+async function gerar(texto, modelo, { chave, voz, estilo }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`;
   const r = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.geminiChave },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave },
     body: JSON.stringify({
       // Só o texto: instrução de estilo junto do texto acabava sendo lida em voz alta.
-      contents: [{ parts: [{ text: config.vozEstilo ? `${config.vozEstilo}\n\n${texto}` : texto }] }],
+      contents: [{ parts: [{ text: estilo ? `${estilo}\n\n${texto}` : texto }] }],
       generationConfig: {
         responseModalities: ['AUDIO'],
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: config.vozGoogle } } },
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voz } } },
       },
     }),
     signal: AbortSignal.timeout(45_000),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`voz Google ${r.status}: ${j.error?.message?.slice(0, 140) || r.statusText}`);
+  if (!r.ok) {
+    const erro = new Error('Voz Google ' + r.status + ': ' + String(j.error?.message || r.statusText).replaceAll(chave, '[chave]').slice(0, 180));
+    erro.status = r.status;
+    throw erro;
+  }
   const parte = (j.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
   if (!parte) throw new Error('voz Google: resposta sem áudio');
   const taxa = Number(/rate=(\d+)/.exec(parte.inlineData.mimeType || '')?.[1] || 24000);
@@ -39,17 +43,22 @@ async function gerar(texto, modelo) {
 }
 
 /** Gera o áudio e devolve o caminho do WAV (tenta o modelo principal e depois o lite). */
-export async function vozGoogle(texto) {
+export async function vozGoogle(texto, opcoes = {}) {
+  const chave = String(opcoes.chave ?? config.geminiChave).trim();
+  if (!chave) throw new Error('Informe a chave do Gemini antes de testar a voz Google.');
+  const voz = opcoes.voz || config.vozGoogle;
+  const estilo = opcoes.estilo ?? config.vozEstilo;
   let erro;
-  for (const m of [config.vozGoogleModelo, 'gemini-3.8-flash-lite-tts']) {
+  const modelos = [...new Set([opcoes.modelo || config.vozGoogleModelo, 'gemini-3.8-flash-lite-tts'])];
+  for (const m of modelos) {
     try {
       const arq = path.join(PASTA, `aviso-${Date.now()}.wav`);
-      fs.writeFileSync(arq, await gerar(texto, m));
+      fs.writeFileSync(arq, await gerar(texto, m, { chave, voz, estilo }));
       // guarda só os 20 últimos áudios
       const velhos = fs.readdirSync(PASTA).filter((f) => f.endsWith('.wav')).sort().slice(0, -20);
       for (const f of velhos) try { fs.unlinkSync(path.join(PASTA, f)); } catch {}
       return arq;
-    } catch (e) { erro = e; }
+    } catch (e) { erro = e; if (e.status === 401 || e.status === 403 || /API_KEY_INVALID|API key not valid/i.test(e.message)) break; }
   }
   throw erro;
 }

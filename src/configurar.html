@@ -335,10 +335,21 @@ kbd{font:600 13px "Inter Tight";padding:2px 8px;border-radius:7px;background:var
     <section data-passo="voz" data-titulo="Voz">
       <span class="tag">Passo 5</span>
       <h1>A voz do seu Vigia</h1>
-      <p class="lead">Vozes neurais da Microsoft, grátis e sem chave. Clique para ouvir cada uma.</p>
-      <div class="dica aviso" id="semFfmpeg" style="display:none">⚠️ O <b>ffmpeg</b> não foi encontrado. Sem ele o Vigia usa a voz do Windows. Rode o <b>INSTALAR.bat</b> de novo e aceite instalar o ffmpeg.</div>
+      <p class="lead">Escolha o motor da voz e ouça uma prévia. O modo automático prefere o Gemini quando há uma chave do Google.</p>
+      <div class="dica aviso" id="semFfmpeg" style="display:none">⚠️ O <b>ffmpeg</b> não foi encontrado. Sem ele, a voz Microsoft pode recorrer à voz do Windows. A voz Gemini não precisa de ffmpeg. Rode o <b>INSTALAR.bat</b> de novo e aceite instalar o ffmpeg.</div>
       <label class="inter"><div><b>Falar os avisos</b><span>Desligado, ele só mostra a notificação do Windows.</span></div><span class="chave"><input type="checkbox" id="VOZ"><i></i></span></label>
+      <label class="campo">Motor de voz
+        <select id="VOZ_MOTOR"><option value="auto">Automático (Google com chave)</option><option value="google">Google Gemini TTS</option><option value="microsoft">Microsoft neural</option><option value="windows">Windows</option></select>
+      </label>
+      <div id="blocoVozGoogle">
+        <label class="campo">Voz do Google
+          <select id="VOZ_GOOGLE"><option>Kore</option><option>Puck</option><option>Aoede</option><option>Charon</option><option>Zephyr</option></select>
+        </label>
+        <p class="peq">Usa a chave do passo Inteligência. A cota de voz é diferente da cota de texto. Se falhar nos avisos, o Vigia tenta a Microsoft e depois o Windows.</p>
+        <button type="button" class="btn" id="ouvirGoogle">▶ Testar voz do Google</button>
+      </div>
       <div class="grade g3" id="vozes"></div>
+      <div class="res" id="resVoz" role="status"></div>
       <h2>Como ele te chama</h2>
       <div class="grade g2" style="align-items:end">
         <label class="campo">Seu nome ou apelido (opcional)<input type="text" id="SAUDACAO_NOME" placeholder="ex.: Sr. João, Ana, chefe…"></label>
@@ -537,7 +548,9 @@ function coletar() {
     const s = $('#EMAIL_SENHA').value; if (s) V.EMAIL_SENHA = s;
   } else V.EMAIL_USUARIO = '';
   V.VOZ = $('#VOZ').checked ? '1' : '0';
-  if (radio('VOZ_MICROSOFT')) { V.VOZ_MICROSOFT = radio('VOZ_MICROSOFT'); V.VOZ_MOTOR = 'microsoft'; }
+  V.VOZ_MOTOR = $('#VOZ_MOTOR').value || 'auto';
+  V.VOZ_GOOGLE = $('#VOZ_GOOGLE').value || 'Kore';
+  if (radio('VOZ_MICROSOFT')) V.VOZ_MICROSOFT = radio('VOZ_MICROSOFT');
   V.SAUDACAO_NOME = $('#SAUDACAO_NOME').value.trim();
   if (radio('LER_SOB_DEMANDA')) V.LER_SOB_DEMANDA = radio('LER_SOB_DEMANDA');
   V.SILENCIO = $('#usarSilencio').checked ? `${$('#silDe').value}-${$('#silAte').value}` : '';
@@ -548,20 +561,48 @@ function coletar() {
 
 /* ---------- voz (prévia) ---------- */
 let audioAtual = null;
+const temChaveVoz = () => Boolean($('#gemini').value.trim() || E?.valores?.GEMINI_API_KEY_DEFINIDA);
+const motorVoz = () => {
+  const m = $('#VOZ_MOTOR').value || 'auto';
+  return m === 'auto' ? (temChaveVoz() ? 'google' : 'microsoft') : m;
+};
+function mostrarMotorVoz() {
+  const m = motorVoz();
+  $('#blocoVozGoogle').style.display = m === 'google' ? '' : 'none';
+  $('#vozes').style.display = m === 'microsoft' ? '' : 'none';
+  $('#semFfmpeg').style.display = m === 'microsoft' && !E?.ffmpeg ? '' : 'none';
+  res('#resVoz', m === 'google' && !temChaveVoz() ? 'mal' : 'ok',
+    m === 'google' ? (temChaveVoz() ? 'Google selecionado. Teste a voz para verificar a cota.' : 'Informe a chave do Google no passo Inteligência.') :
+    m === 'microsoft' ? 'Microsoft selecionada.' : 'Windows selecionado (prévia pelo navegador).');
+}
 async function ouvir(texto, voz, botao) {
   try { audioAtual?.pause(); } catch (e) {}
   const alvo = botao?.closest('.opcao,.cmd,.linha') || botao;
   alvo?.classList.add('tocando');
   const fim = () => alvo?.classList.remove('tocando');
-  if (E?.ffmpeg) {
+  const motor = motorVoz();
+  if (motor === 'google' || (motor === 'microsoft' && E?.ffmpeg)) {
+    if (motor === 'google') res('#resVoz', 'esp', 'Gerando áudio com o Google…');
     try {
-      const r = await api('voz', { texto, voz: voz || val('VOZ_MICROSOFT', 'pt-BR-FranciscaNeural') });
-      if (r.ok) {
-        const a = new Audio(URL.createObjectURL(await r.blob())); audioAtual = a;
-        await new Promise((ok) => { a.onended = a.onerror = ok; a.play().catch(ok); }); fim(); return;
+      const nome = voz || (motor === 'google' ? $('#VOZ_GOOGLE').value : $('input[name=VOZ_MICROSOFT]:checked')?.value);
+      const r = await api('voz', { texto, motor, voz: nome, ...(motor === 'google' ? { chave: $('#gemini').value.trim() } : {}) });
+      if (!r.ok) throw new Error((await r.json()).erro || 'Não foi possível gerar o áudio.');
+      const url = URL.createObjectURL(await r.blob());
+      const a = new Audio(url); audioAtual = a;
+      try {
+        await new Promise((ok, falha) => { a.onended = ok; a.onerror = () => falha(new Error('Não foi possível reproduzir o áudio.')); a.play().catch(falha); });
+        res('#resVoz', 'ok', '✓ Áudio gerado por ' + (motor === 'google' ? 'Google Gemini' : 'Microsoft') + '.');
+        fim(); return;
+      } finally { URL.revokeObjectURL(url); }
+    } catch (e) {
+      if (motor === 'google') {
+        res('#resVoz', 'mal', 'Google: ' + e.message);
+        toast('Falha no áudio do Google: ' + e.message, true);
+        fim(); return;
       }
-    } catch (e) {}
+    }
   }
+  res('#resVoz', 'ok', 'Prévia pela voz do navegador (Windows).');
   // sem ffmpeg (ou sem internet): a voz do próprio navegador
   await new Promise((ok) => { const u = new SpeechSynthesisUtterance(texto); u.lang = 'pt-BR'; u.onend = u.onerror = ok; speechSynthesis.cancel(); speechSynthesis.speak(u); });
   fim();
@@ -692,6 +733,9 @@ $('#vozes').innerHTML = VOZES.map(([id, nome, rosto, d]) => `<label class="opcao
   <div class="linha" style="justify-content:space-between"><div class="rosto">${rosto}</div><div class="ondas"><i></i><i></i><i></i><i></i><i></i></div></div>
   <div><div class="t">${nome}</div><div class="d">${d}</div></div><button type="button" class="btn peq" data-ouvir="${id}">▶ Ouvir</button></label>`).join('');
 $$('[data-ouvir]').forEach((b) => b.onclick = (e) => { e.preventDefault(); const v = VOZES.find((x) => x[0] === b.dataset.ouvir); b.closest('label').querySelector('input').checked = true; ouvir(v[4], v[0], b); });
+$('#VOZ_MOTOR').onchange = mostrarMotorVoz;
+$('#gemini').addEventListener('input', mostrarMotorVoz);
+$('#ouvirGoogle').onclick = (e) => ouvir('Olá! Eu sou o Vigia. Esta é a minha voz do Google.', $('#VOZ_GOOGLE').value, e.currentTarget);
 const saud = () => { const h = new Date().getHours(); const oi = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; const n = $('#SAUDACAO_NOME').value.trim(); return `${oi}${n ? ', ' + n : ''}!`; };
 $('#SAUDACAO_NOME').oninput = () => $('#previaSaud').textContent = saud();
 $('#ouvirSaud').onclick = (e) => ouvir(saud().replace(/\bSr\.\s*/i, 'senhor ').replace(/\bSra\.\s*/i, 'senhora ') + ' Hoje vai fazer sol, com máxima de vinte e oito graus.', null, e.currentTarget);
@@ -826,7 +870,9 @@ async function montarResumo() {
   const email = val('EMAIL_USUARIO');
   itens.push(!email ? ['pula', '✉️', 'E-mail', 'Desligado', 4] : (email && ($('#EMAIL_SENHA').value || E.valores.EMAIL_SENHA_DEFINIDA)) ? ['ok', '✉️', 'E-mail', esc(email), 4] : ['falta', '✉️', 'E-mail', 'Falta a senha', 4]);
   const voz = VOZES.find((v) => v[0] === val('VOZ_MICROSOFT', 'pt-BR-FranciscaNeural'));
-  itens.push(val('VOZ', '1') === '0' ? ['pula', '🔊', 'Voz', 'Desligada (só notificação)', 5] : ['ok', '🔊', 'Voz', `${voz ? voz[1] : 'Francisca'}${val('SAUDACAO_NOME') ? ' · te chama de ' + esc(val('SAUDACAO_NOME')) : ''}`, 5]);
+  const m = motorVoz();
+  const nomeVoz = m === 'google' ? 'Google Gemini · ' + esc($('#VOZ_GOOGLE').value) : m === 'microsoft' ? 'Microsoft · ' + (voz ? voz[1] : 'Francisca') : 'Windows';
+  itens.push(val('VOZ', '1') === '0' ? ['pula', '🔊', 'Voz', 'Desligada (só notificação)', 5] : [m === 'google' && !temChaveVoz() ? 'falta' : 'ok', '🔊', 'Voz', `${nomeVoz}${val('SAUDACAO_NOME') ? ' · te chama de ' + esc(val('SAUDACAO_NOME')) : ''}`, 5]);
   itens.push(['ok', '📍', 'Cidade', esc(val('CLIMA_CIDADE', 'São Paulo')), 7]);
   itens.push(['ok', '🖥️', 'Página do Vigia', val('ABRIR_PAGINA', '1') === '0' ? 'Em outro aparelho da rede' : 'Neste PC (abre sozinha)', 8]);
   $('#resumo').innerHTML = itens.map(([cls, ic, t, d, passo]) => `<div class="item ${cls}"><div class="st">${cls === 'ok' ? '✓' : cls === 'falta' ? '!' : '–'}</div><div><b>${ic} ${t}</b><small>${d}</small></div><button class="btn peq" data-ir="${passo}">Mudar</button></div>`).join('');
@@ -860,7 +906,11 @@ $('#fechar').onclick = async () => { await salvar(true); await apiJson('sair', {
   const pv = PROVEDORES.findIndex((p) => p[1] && p[1] === v.IMAP_HOST); if (v.EMAIL_USUARIO && pv >= 0) $$('[data-prov]')[pv].classList.add('sel');
   $('#VOZ').checked = v.VOZ !== '0';
   ($(`input[name=VOZ_MICROSOFT][value="${v.VOZ_MICROSOFT}"]`) || $('input[name=VOZ_MICROSOFT]')).checked = true;
-  $('#semFfmpeg').style.display = E.ffmpeg ? 'none' : '';
+  $('#VOZ_MOTOR').value = E.envExiste && ['auto','google','microsoft','windows'].includes(v.VOZ_MOTOR) ? v.VOZ_MOTOR : 'auto';
+  const vg = $('#VOZ_GOOGLE');
+  if (v.VOZ_GOOGLE && ![...vg.options].some(o => o.value === v.VOZ_GOOGLE)) vg.add(new Option(v.VOZ_GOOGLE, v.VOZ_GOOGLE));
+  vg.value = v.VOZ_GOOGLE || 'Kore';
+  mostrarMotorVoz();
   $('#SAUDACAO_NOME').value = v.SAUDACAO_NOME || ''; $('#previaSaud').textContent = saud();
   ($(`input[name=LER_SOB_DEMANDA][value="${v.LER_SOB_DEMANDA === '0' ? '0' : '1'}"]`)).checked = true;
   const sil = /^(\d{1,2})-(\d{1,2})$/.exec(v.SILENCIO || '');
