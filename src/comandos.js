@@ -37,7 +37,8 @@ async function ateAmanha() {
 
 // "Cancelar" (em qualquer frase): para o que estiver falando/ouvindo/gravando, descarta a fila e,
 // se o PC estiver para desligar, desfaz o desligamento.
-async function cancelar() {
+// silencioso (atalho de teclado): não fala "Cancelado." — a ideia é só calar o Vigia.
+export async function cancelar({ silencioso = false } = {}) {
   const { cancelarTudo } = await import('./avisos.js');
   await cancelarTudo();
   conversaAtiva = false;
@@ -47,6 +48,7 @@ async function cancelar() {
     log('comando: cancela → desligamento cancelado');
     return naFila(() => dizer('Cancelado. O PC continua ligado.'));
   }
+  if (silencioso) return;
   return naFila(() => dizer('Cancelado.'));
 }
 

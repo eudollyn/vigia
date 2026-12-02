@@ -18,21 +18,34 @@ export function verificarCancelado() { const g = execucao.getStore(); if (g !== 
 export async function cancelarTudo() {
   geracao++;
   log('cancelar: tudo o que estava em andamento foi interrompido');
+  pararSomLocal();
   try { (await import('./alto-falante.js')).pararTudo(); } catch {}
+}
+// som tocando no PC agora (tocar.ps1 / falar.ps1): "cancelar" e o atalho de teclado encerram na hora
+const somLocal = new Set();
+function pararSomLocal() {
+  for (const p of somLocal) { try { p.kill(); } catch {} }
+  somLocal.clear();
 }
 
 const b64 = (s) => Buffer.from(String(s ?? ''), 'utf8').toString('base64');
 const HIST = path.join(DADOS, 'historico.jsonl');
 
-function powershell(script, args) {
+function powershell(script, args, { som = false } = {}) {
   return new Promise((resolve) => {
     const p = spawn('powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', path.join(RAIZ, 'scripts', script), ...args],
       { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';
+    if (som) somLocal.add(p);
     p.stderr.on('data', (d) => (err += d));
-    p.on('close', (code) => { if (code) log(`erro em ${script}: ${err.trim().slice(0, 300)}`); resolve(); });
-    p.on('error', (e) => { log(`erro em ${script}: ${e.message}`); resolve(); });
+    p.on('close', (code, sinal) => {
+      const cortado = som && !somLocal.has(p); // encerrado pelo "cancelar"/atalho: não é erro
+      somLocal.delete(p);
+      if (code && !cortado && !sinal) log(`erro em ${script}: ${err.trim().slice(0, 300)}`);
+      resolve();
+    });
+    p.on('error', (e) => { somLocal.delete(p); log(`erro em ${script}: ${e.message}`); resolve(); });
   });
 }
 
@@ -53,10 +66,11 @@ export function notificar(titulo, texto, urgente = false) {
   return powershell('toast.ps1', ['-TituloB64', b64(titulo.slice(0, 120)), '-TextoB64', b64(texto.slice(0, 400)), '-Urgente', urgente ? '1' : '0']);
 }
 
-const tocarLocal = (arq) => powershell('tocar.ps1', ['-Arquivo', arq]);
+const tocarLocal = (arq) => powershell('tocar.ps1', ['-Arquivo', arq], { som: true });
 
 // Toca no notebook (se a página do alto-falante estiver aberta), senão no PC. SAIDA_VOZ=ambos toca nos dois.
 async function reproduzir(arq) {
+  const g = geracao;
   if (config.saidaVoz !== 'pc') {
     const af = await import('./alto-falante.js');
     if (af.conectado()) {
@@ -64,6 +78,7 @@ async function reproduzir(arq) {
       if (await af.tocarRemoto(arq)) return;
     }
   }
+  if (g !== geracao) return; // cortada ("cancela"/atalho) enquanto tocava no notebook: não repete no PC
   return tocarLocal(arq);
 }
 
@@ -72,8 +87,9 @@ async function vozWindows(texto) {
   const arq = path.join(DADOS, 'voz', `aviso-${Date.now()}-win.wav`);
   fs.mkdirSync(path.dirname(arq), { recursive: true });
   await powershell('falar.ps1', ['-TextoB64', b64(texto.slice(0, 600)), '-Voz', config.vozNome, '-Velocidade', String(config.vozVelocidade), '-Arquivo', arq]);
+  verificarCancelado();
   if (fs.existsSync(arq)) return reproduzir(arq);
-  return powershell('falar.ps1', ['-TextoB64', b64(texto.slice(0, 600)), '-Voz', config.vozNome, '-Velocidade', String(config.vozVelocidade)]);
+  return powershell('falar.ps1', ['-TextoB64', b64(texto.slice(0, 600)), '-Voz', config.vozNome, '-Velocidade', String(config.vozVelocidade)], { som: true });
 }
 let avisouVoz = false;
 

@@ -53,6 +53,7 @@ Você responde **falando**, e nada sai sem a sua confirmação.
 | 🎙️ | **Áudio com a sua voz** | "Mande um áudio para a Ana": grava, limpa o ruído, corta o silêncio e envia como áudio de voz do WhatsApp. |
 | 🔗 | **Links** | *"Ana mandou um link"* → diga **"abra o link"** e ele abre no navegador do PC (só endereços http/https). |
 | ✋ | **"Cancelar" a qualquer hora** | Para na hora o que estiver falando, ouvindo ou gravando. Nada é enviado. |
+| ⌨️ | **Atalho para calar** | **Page Down** (ou a combinação que você escolher, como Ctrl+Alt+End), em qualquer janela do PC, corta a fala na hora (no PC e na página do notebook), sem precisar falar nada. |
 | 🔁 | **Nada se perde** | Recupera o que chegou com o PC desligado e avisa tudo de uma vez: *"Enquanto eu estava desligado, chegaram mensagens de…"*. |
 | 💤 | **Liga o PC pelo notebook** | *Opcional, para quem também usa um notebook:* abriu a tampa com o PC desligado? Ele fala *"Ligando o PC"* e liga o PC pela rede (Wake-on-LAN). |
 | 🧵 | **Sem metralhadora de avisos** | Mensagens picadas viram um aviso só. Depois de avisar alguém, espera 2 min (menos se você estiver conversando com a pessoa) e diz *"Ana mandou mais 6 mensagens"*. Quer silêncio? *"Silencia a Ana por duas horas"*. |
@@ -181,6 +182,8 @@ A página tem céu animado, uma esfera que reage à voz, cartões com os último
 | **"Enviar"** / **"Pode mandar"** / **"Sim"** | Confirma o envio. |
 | **"Troca X por Y"** / **"Apaga X"** / **"Acrescenta X"** / **"Dita de novo"** | Edita a mensagem antes de enviar (na confirmação). Também dá para editar digitando na página. |
 
+> ⌨️ **Atalho de teclado:** **Page Down** faz o mesmo que dizer "cancelar", em qualquer janela do PC e sem responder "Cancelado.": para a fala no PC e na página do notebook e descarta o que estava na fila (avisos novos continuam chegando). Bom para cortar o aviso falado de um envio feito pelo ChatGPT. Troque com `ATALHO_CANCELAR` no `.env` (`0` desliga). Sozinhas valem só teclas pouco usadas (`PageDown`, `Pause`, `F9`…); as outras precisam de Ctrl/Alt/Shift/Win, e combinações com Esc não funcionam (o Windows usa Ctrl+Esc para o menu Iniciar). Se outro programa já usa a combinação, o `dados/vigia.log` avisa. Ctrl+Alt+Espaço, por exemplo, costuma já estar ocupado por outros apps. Não instala nada: um PowerShell escondido (`scripts/atalho-cancelar.ps1`) registra a tecla e fecha junto com o Vigia.
+
 > 🛡️ **Segurança contra disparo acidental:** "até amanhã" só vale como a **frase inteira** e "responda" sozinho só como **frase curta**. "Vamos conversar até amanhã" ou "tchau, até amanhã, pessoal" de uma visita não desligam nada.
 
 ---
@@ -270,6 +273,7 @@ marcam nada como lido. O log registra só contagens, nunca o conteúdo das mensa
 | `PRONUNCIA` | Como a voz fala certos nomes (só na fala) | `Thalyta=Talíta;Joao=João` |
 | `ABRIR_PAGINA` | Abre a página do Vigia neste PC ao ligar (0 = você usa em outro aparelho) | `1` |
 | `SAIDA_VOZ` | Onde a voz toca (`notebook` = na página, onde ela estiver) | `notebook` · `pc` · `ambos` |
+| `ATALHO_CANCELAR` | Atalho de teclado que corta a fala (`0` = desligado) | `PageDown` · `Ctrl+Alt+End` |
 | `MICROFONE_ORIGEM` | De onde vem a sua voz (`notebook` = microfone da página) | `notebook` · `pc` |
 | `CLIMA_CIDADE` / `CLIMA_LAT` / `CLIMA_LON` | Previsão do bom dia | `Recife` / `-8.05` / `-34.9` |
 | `GPT` / `NGROK_TOKEN` / `NGROK_DOMINIO` | Conector do ChatGPT (o CONECTAR-CHATGPT.bat preenche) | `1` |
@@ -380,6 +384,7 @@ vigia/
     ├── pendencias.js       # conversas sem resposta
     ├── clima.js            # previsão do tempo
     ├── alto-falante.js     # servidor da página do Vigia
+    ├── atalho.js           # atalho de teclado que corta a fala (PageDown)
     └── pagina.html         # a página animada (neste PC ou em outro aparelho)
 ```
 

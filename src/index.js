@@ -72,6 +72,9 @@ else log('E-mail desligado: preencha EMAIL_USUARIO e EMAIL_SENHA no .env para at
 iniciarResumoBaixa();
 // conector do ChatGPT (MCP): o GPT envia pelo WhatsApp/e-mail, com anexos da pasta arquivos-para-o-gpt
 if (config.gpt) import('./conector-gpt.js').then((m) => m.iniciarConectorGPT()).catch((e) => log(`ChatGPT: conector falhou (${e.message})`));
+// atalho de teclado (padrão PageDown): corta a fala no PC e na página do notebook, como o "cancela"
+if (config.voz) import('./atalho.js').then(({ iniciarAtalho }) => iniciarAtalho(config.atalhoCancelar,
+  () => import('./comandos.js').then((c) => c.cancelar({ silencioso: true })), log)).catch((e) => log(`atalho: ${e.message}`));
 if (config.saidaVoz !== 'pc') {
   const af = await import('./alto-falante.js');
   (await import('./comandos.js')).iniciarComandos(af);
