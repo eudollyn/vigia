@@ -21,8 +21,8 @@ async function gerar(texto, modelo, { chave, voz, estilo }) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave },
     body: JSON.stringify({
-      // Só o texto: instrução de estilo junto do texto acabava sendo lida em voz alta.
-      contents: [{ parts: [{ text: estilo ? `${estilo}\n\n${texto}` : texto }] }],
+      // O Gemini TTS recebe o texto literal e o estilo em metadados separados.
+      contents: [{ parts: [{ text: texto, ...(estilo ? { speechMetadata: { style: estilo } } : {}) }] }],
       generationConfig: {
         responseModalities: ['AUDIO'],
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voz } } },
@@ -39,7 +39,9 @@ async function gerar(texto, modelo, { chave, voz, estilo }) {
   const parte = (j.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
   if (!parte) throw new Error('voz Google: resposta sem áudio');
   const taxa = Number(/rate=(\d+)/.exec(parte.inlineData.mimeType || '')?.[1] || 24000);
-  return wav(Buffer.from(parte.inlineData.data, 'base64'), taxa);
+  const audio = Buffer.from(parte.inlineData.data, 'base64');
+  // Gemini 3.8 TTS já retorna WAV completo; modelos antigos podem retornar PCM cru.
+  return audio.subarray(0, 4).toString('ascii') === 'RIFF' ? audio : wav(audio, taxa);
 }
 
 /** Gera o áudio e devolve o caminho do WAV (tenta o modelo principal e depois o lite). */
