@@ -1,5 +1,5 @@
 // Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
-// Atalho de teclado global (padrão PageDown) para cortar a fala do Vigia na hora, em qualquer janela.
+// Atalho de teclado global (padrão Page Down) para cortar a fala do Vigia na hora, em qualquer janela.
 // Faz o mesmo que dizer "cancela": para a fala no PC e na página aberta no notebook e descarta o que estava na fila.
 // Sem dependências: um PowerShell pequeno (scripts/atalho-cancelar.ps1) registra a tecla no Windows e avisa por stdout.
 import { spawn } from 'node:child_process';
@@ -40,7 +40,7 @@ export function lerAtalho(txt) {
  * Liga o atalho. aoApertar() roda a cada vez que a combinação é apertada. Se o PowerShell cair, tenta de novo em 30 s.
  * → função que desliga o atalho.
  */
-export function iniciarAtalho(combinacao, aoApertar, log = console.log) {
+export function iniciarAtalho(combinacao, aoApertar, log = console.log, acao = 'cortar a fala do Vigia') {
   const a = lerAtalho(combinacao);
   if (!a) { if (String(combinacao ?? '').trim() && !/^(0|n[aã]o|off)$/i.test(String(combinacao).trim())) log(`atalho: "${combinacao}" não é uma combinação válida (ex.: PageDown ou Ctrl+Alt+End). Atalho desligado.`); return () => {}; }
   let filho = null, parado = false, tRetry;
@@ -54,9 +54,9 @@ export function iniciarAtalho(combinacao, aoApertar, log = console.log) {
     filho.stdout.on('data', (d) => {
       const linhas = (resto + d).split(/\r?\n/); resto = linhas.pop();
       for (const l of linhas.map((x) => x.trim())) {
-        if (l === 'atalho') { log(`atalho: ${a.texto} → cortar a fala`); Promise.resolve().then(aoApertar).catch((e) => log(`atalho: ${e.message}`)); }
-        else if (l === 'pronto') log(`atalho: ${a.texto} corta a fala do Vigia (em qualquer janela)`);
-        else if (l === 'ocupado') { ocupado = true; log(`atalho: ${a.texto} já é usado por outro programa. Escolha outro em ATALHO_CANCELAR no .env.`); }
+        if (l === 'atalho') { log(`atalho: ${a.texto} → ${acao}`); Promise.resolve().then(aoApertar).catch((e) => log(`atalho: ${e.message}`)); }
+        else if (l === 'pronto') log(`atalho: ${a.texto} → ${acao} (em qualquer janela)`);
+        else if (l === 'ocupado') { ocupado = true; log(`atalho: ${a.texto} já é usado por outro programa. Escolha outra tecla nas Configurações.`); }
       }
     });
     filho.stderr.on('data', (d) => (err += d));

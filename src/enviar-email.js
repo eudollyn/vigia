@@ -29,9 +29,9 @@ export async function enviarEmail({ para, cc, assunto, mensagem, arquivos = [] }
     attachments: arquivos.map((a) => ({ filename: a.nome, content: fs.readFileSync(a.caminho), contentType: a.tipo })),
   };
   const smtp = criarSmtp();
-  await smtp.sendMail(msg);
+  const info = await smtp.sendMail(msg);
   copiarParaEnviados(msg).catch((e) => log(`e-mail: enviado, mas não consegui guardar nos Enviados (${e.message})`));
-  return { para: paraL, cc: ccL };
+  return { para: paraL, cc: ccL, messageId: info?.messageId || null };
 }
 
 function criarSmtp() {

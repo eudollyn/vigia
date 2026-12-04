@@ -70,6 +70,28 @@ export function pontuarLocal(texto) {
   return itens.join(' ').replace(/(^|[.?!]\s+)([a-zà-ú])/g, (m, a, b) => a + b.toUpperCase()).replace(/\s+,/g, ',');
 }
 
+async function pontuarGroq(texto, espera) {
+  const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
+    body: JSON.stringify({
+      model: process.env.GROQ_MODELO_RAPIDO || 'openai/gpt-oss-20b', temperature: 0, max_tokens: 800, reasoning_effort: 'low',
+      messages: [
+        { role: 'system', content: 'Você recebe uma mensagem de WhatsApp ditada por voz em português do Brasil, sem pontuação. " | " marca pausas: use para decidir vírgulas, pontos e interrogações e tire os "|". ' +
+          'Devolva a MESMA mensagem com pontuação e maiúsculas certas, mantendo palavras, gírias e o jeito de falar. Só corrija palavra que for claramente erro do reconhecimento de voz. ' +
+          '"sem" antes de quantidade é "100". NÃO resuma, NÃO reescreva, NÃO acrescente nem tire frases. Responda só com a mensagem.' },
+        { role: 'user', content: texto }],
+    }),
+    signal: AbortSignal.timeout(espera),
+  });
+  if (!r.ok) throw new Error(`Groq ${r.status}`);
+  const saida = String((await r.json()).choices?.[0]?.message?.content || '').trim().replace(/^["“]|["”]$/g, '').replace(/\s*\|\s*/g, ' ');
+  if (!saida) throw new Error('resposta vazia');
+  const a = soPalavras(texto).split(' '), b = soPalavras(saida).split(' ');
+  if (distanciaPalavras(a, b) > Math.max(2, Math.ceil(a.length * 0.1))) throw new Error('a IA mudou palavras demais');
+  return saida;
+}
+
 async function pontuarGemini(texto, modelo, espera) {
   if (!config.geminiChave) throw new Error('sem chave');
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
@@ -119,10 +141,15 @@ export async function pontuar(texto) {
   if (/[.,!?;:]/.test(t)) return t.replace(/\s*\|\s*/g, ' ').trim(); // já veio pontuado (transcrição do Gemini)
   if (soPalavras(t).split(' ').length < 3) return pontuarLocal(t); // "sim", "tô indo": não precisa de IA
   // o modelo principal e, se ele falhar ou demorar, um reserva (5 s cada); só então a regra local
-  const modelos = [...new Set([config.geminiModelo || 'gemini-flash-lite-latest', ...(config.geminiReservas || [])])].slice(0, 2);
+  // Groq primeiro (responde em ~1 s e tem cota separada); depois um Gemini, 4 s cada. Antes eram dois Gemini de 5 s:
+  // com a cota estourada, a mensagem ditada esperava 10 s para ser lida de volta.
   const erros = [];
+  if (process.env.GROQ_API_KEY) {
+    try { return await pontuarGroq(t, 4000); } catch (e) { erros.push(`groq: ${e.message}`); }
+  }
+  const modelos = [config.geminiModelo || 'gemini-flash-lite-latest'];
   for (const m of modelos) {
-    try { return await pontuarGemini(t, m, 5000); }
+    try { return await pontuarGemini(t, m, 4000); }
     catch (e) { erros.push(`${m}: ${e.message}`); }
   }
   ultimoErro = erros.join(' | ');

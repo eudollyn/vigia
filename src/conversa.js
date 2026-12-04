@@ -140,7 +140,17 @@ export async function aposAviso(item, { dizer, enviar }) {
     return;
   }
   const pediuAudio = PEDIU_AUDIO.test(p);
-  if (!PEDIU_LEITURA.test(p) && !pediuAudio) { log(`voz: ouvi "${pedido}" (não era "leia", "ouça o áudio" nem "responda")`); return; }
+  if (!PEDIU_LEITURA.test(p) && !pediuAudio) {
+    // outro comando dito logo depois do aviso ("Vigia, manda mensagem pro Daniel", "me lembra…", uma pergunta):
+    // antes era descartado; agora segue para o comando certo
+    const q = p.replace(/^\W*(ei\W+|oi\W+)?vigia\W*/, '');
+    const c = /^\W*(envia|envie|enviar|manda|mande|mandar)\b.{0,12}\baudio\b/.test(q) ? 'enviar-audio'
+      : /^\W*(envia|envie|enviar|manda|mande|mandar)\b.*\bmensage/.test(q) ? 'enviar'
+      : /^\W*(me\s+)?(lembra|lembre|lembrar|lembrete)\b/.test(q) ? 'lembrete'
+      : /^\W*(ei\W+|oi\W+)?vigia\b/.test(p) && q.split(/\s+/).length >= 2 ? 'assistente' : null; // pergunta só com "Vigia, …" (conversa de fundo não)
+    if (c) { (await import('./alto-falante.js')).dispararComando(c, pedido); return; }
+    log(`voz: ouvi "${pedido}" (não era "leia", "ouça o áudio" nem "responda")`); return;
+  }
 
   // áudio que não deu para transcrever na chegada (ou pedido "ouça o áudio"): transcreve agora ou toca o original
   const audioSemTexto = /^\[(enviou|mandou) um áudio/.test(String(item.texto || '')) && !/dizendo:\]/.test(String(item.texto || ''));
@@ -312,7 +322,22 @@ export function editarPorVoz(texto, fala) {
   return null;
 }
 
+// "fala assim com ele: olá meu amigo", "escreve assim: ...", "diz pra ela que ..." → só o que vem depois
+export function tirarInstrucao(texto) {
+  const t = String(texto || '').trim();
+  const sem = t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const m = sem.match(/^\W*(entao\W+|ai\W+)?(fala|fale|falar|diz|diga|dizer|escreve|escreva|escrever|manda|mande|mandar|responde|responda|coloca|coloque|bota|poe|ponha)\s+(assim|isso|o seguinte|desse jeito|dessa forma)?\s*((com|pra|para|pro|a|ao)\s+(ele|ela|eles|elas|o\s+\S+|a\s+\S+|\S+)\s*)?(assim|o seguinte|isso)?\s*(:|,|\bque\b)\s*/);
+  // ditado não tem dois-pontos: "fala assim com ele olá meu amigo" (o "assim" marca onde começa a mensagem)
+  const V = '(fala|fale|falar|diz|diga|dizer|escreve|escreva|escrever|manda|mande|mandar|responde|responda|coloca|coloque|bota|poe|ponha)';
+  const Q = '((com|pra|para|pro|a|ao)\\s+(ele|ela|eles|elas|o\\s+\\S+|a\\s+\\S+)\\s+)';
+  const m2 = m ? null : sem.match(new RegExp(`^\\W*(entao\\W+|ai\\W+)?${V}\\s+(assim\\s+${Q}?|${Q}assim\\s+)`));
+  if (!m && !m2) return t;
+  const resto = t.slice((m || m2)[0].length).replace(/^[\s,:.-]+/, '').trim();
+  return resto.split(/\s+/).length >= 1 && resto ? resto.charAt(0).toUpperCase() + resto.slice(1) : t;
+}
+
 async function confirmarEEnviar(item, texto, { dizer, enviar, verbo }) {
+  texto = tirarInstrucao(texto);
   item = { ...item, de: semEmoji(item.de), grupo: item.grupo && semEmoji(item.grupo) };
   // o ditado do Chrome vem sem pontuação: coloca vírgulas, ponto e interrogação antes de ler de volta e enviar
   const pont = await import('./pontuar.js');

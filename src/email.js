@@ -1,3 +1,4 @@
+// Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // Leitor de e-mail por IMAP (Locaweb). Usa IDLE: o servidor avisa na hora em que chega mensagem.
 // Só leitura: busca com BODY.PEEK, então nada é marcado como lido no Outlook.
 import { ImapFlow } from 'imapflow';
@@ -49,6 +50,7 @@ export function iniciarEmail(aoChegar) {
           de: remet.name || remet.address || 'remetente desconhecido',
           endereco: remet.address,
           assunto: m.subject || '(sem assunto)',
+          messageId: m.messageId,
           texto: textoDoEmail(m),
           anexos: (m.attachments || []).filter((a) => !a.related).map((a) => a.filename).filter(Boolean),
           automatico: ehAutomatico(m),

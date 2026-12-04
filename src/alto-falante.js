@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { config, DADOS } from './config.js';
 import { log, verificarCancelado, cancelarTudo, Cancelado } from './avisos.js';
+import { tratarMusica } from './musica.js';
 
 const ARQ_CHAVE = path.join(DADOS, 'alto-falante-chave.txt');
 let chave;
@@ -24,6 +25,11 @@ export const conectado = () => clientes.length > 0;
 const ouvintesComando = [], ouvintesConexao = [];
 /** fn(comando, textoOuvido) para "ate-amanha", "cancela", "responda" ditos no notebook */
 export const aoComando = (fn) => ouvintesComando.push(fn);
+/** dispara um comando como se tivesse vindo da página (usado quando a escuta depois de um aviso ouve outro comando) */
+export function dispararComando(c, t) {
+  log(`comando de voz: ${c} ("${t}") [da escuta do aviso]`);
+  for (const fn of ouvintesComando) Promise.resolve(fn(c, t)).catch((e) => log(`comando ${c}: ${e.message}`));
+}
 /** fn() quando um notebook conecta na página */
 export const aoConectar = (fn) => ouvintesConexao.push(fn);
 /** Mostra um aviso na lista da página (sem conteúdo para contatos privados). */
@@ -132,6 +138,7 @@ export function iniciarAltoFalante() {
     const url = new URL(req.url, 'http://x');
     if (url.searchParams.get('k') !== chave) { res.writeHead(403).end('Link sem a chave. Use o endereço de dados/LINK-DA-PAGINA.txt.'); return; }
     if (url.pathname === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(fs.readFileSync(PAGINA_ARQ)); return; }
+    if (tratarMusica(req, res, url)) return; // mini player (src/musica.js)
     if (url.pathname === '/eventos') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       res.write('retry: 3000\n\n');
@@ -168,10 +175,40 @@ export function iniciarAltoFalante() {
       });
       return;
     }
+    // aba Configurações: GET lê, POST grava; /config/envios zera o contador; /config/memoria lista/apaga fatos
+    if (url.pathname.startsWith('/config')) {
+      const json = (obj, st = 200) => res.writeHead(st, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(obj));
+      const corpo = () => new Promise((ok) => { const p = []; req.on('data', (d) => p.push(d)); req.on('end', () => { try { ok(JSON.parse(Buffer.concat(p).toString('utf8') || '{}')); } catch { ok({}); } }); });
+      (async () => {
+        const cfg = await import('./configuracoes.js');
+        const mem = await import('./memoria.js');
+        const gpt = config.gpt ? await import('./conector-gpt.js').catch(() => null) : null;
+        if (url.pathname === '/config/envios' && req.method === 'POST') { gpt?.zerarEnvios(); return json({ envios: gpt?.situacaoEnvios() }); }
+        if (url.pathname === '/config/memoria' && req.method === 'POST') {
+          const b = await corpo();
+          if (b.adicionar) mem.lembrarFato(b.adicionar);
+          if (b.apagar) mem.esquecerFato(b.apagar);
+          return json({ fatos: mem.fatos() });
+        }
+        if (url.pathname === '/config' && req.method === 'POST') { const alteradas = cfg.gravarConfiguracoes(await corpo()); return json({ alteradas }); }
+        const { provedores, saudeIAs } = await import('./assistente.js');
+        // painel de saúde: IAs, pasta da memória, WhatsApp, página, lembretes, cotações, problemas das últimas 3 h
+        const saude = {};
+        try { saude.ias = saudeIAs(); } catch {}
+        try { const p = mem.sincronizar(); saude.teledisco = !p.startsWith(DADOS) ? 'conectada' : (process.env.MEMORIA_PASTA ? 'fora do ar (usando o PC)' : 'no PC'); } catch {}
+        try { saude.whatsapp = (await import('./whatsapp.js')).jidProprio() ? 'conectado' : 'desconectado'; } catch { saude.whatsapp = '?'; }
+        saude.pagina = clientes.length ? `${clientes.length} aberta(s)` : 'nenhuma';
+        try { saude.lembretes = (await import('./lembretes.js')).pendentesLembretes().length; } catch {}
+        try { saude.cotacoesSemResposta = (await import('./cotacoes-voz.js')).pendentes(48).length; } catch {}
+        try { saude.problemas = (await import('./avisos.js')).problemasRecentes().slice(-8).map((p) => `${new Date(p.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} ${p.msg}`); } catch {}
+        return json({ campos: cfg.lerConfiguracoes(), envios: gpt?.situacaoEnvios() || null, memoria: { pasta: mem.sincronizar(), fatos: mem.fatos() }, provedores: provedores(), saude });
+      })().catch((e) => { log(`configurações: ${e.message}`); json({ erro: e.message }, 500); });
+      return;
+    }
     if (url.pathname === '/comando' && req.method === 'POST') {
       const c = url.searchParams.get('c'), t = (url.searchParams.get('t') || '').slice(0, 300);
       res.writeHead(204).end();
-      if (['ate-amanha', 'cancela', 'responda', 'enviar', 'enviar-audio', 'lembrete', 'leia', 'leia-email', 'ouca-audio', 'leia-de', 'ouca-de', 'responda-de', 'hora', 'clima', 'emails', 'repete', 'abrir-link', 'silenciar', 'dessilenciar', 'perguntar', 'encaminhar', 'recado'].includes(c)) {
+      if (['ate-amanha', 'cancela', 'responda', 'enviar', 'enviar-audio', 'lembrete', 'leia', 'leia-email', 'ouca-audio', 'leia-de', 'ouca-de', 'responda-de', 'hora', 'clima', 'emails', 'repete', 'abrir-link', 'silenciar', 'dessilenciar', 'perguntar', 'assistente', 'cobrar', 'usar-sugestao','encaminhar', 'recado'].includes(c)) {
         log(`comando de voz: ${c} ("${t}")`);
         for (const fn of ouvintesComando) Promise.resolve(fn(c, t)).catch((e) => log(`comando ${c}: ${e.message}`));
       }

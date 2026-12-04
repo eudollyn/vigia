@@ -106,6 +106,42 @@ canvas#ceu{position:fixed;inset:0;width:100%;height:100%;display:block}
 .btn:hover{transform:translateY(-2px) scale(1.02);box-shadow:0 0 60px rgba(255,179,92,.7)}
 @media (max-width:600px){.cena{padding:16px}.aviso{grid-template-columns:auto 1fr}.aviso .h{display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* mini player (modo música): música que o notebook está tocando, no canto */
+.player{position:fixed;right:16px;bottom:16px;z-index:4;display:flex;gap:12px;align-items:center;width:min(340px,calc(100vw - 32px));padding:10px 12px;border-radius:18px;
+  background:rgba(12,10,24,.72);border:1px solid rgba(199,155,255,.35);backdrop-filter:blur(14px);box-shadow:0 0 30px rgba(170,120,255,.25);animation:entra .5s cubic-bezier(.2,.8,.2,1) both}
+.player[hidden]{display:none}
+.player .capa{width:54px;height:54px;flex:none;border-radius:10px;object-fit:cover;background:rgba(199,155,255,.18) center/26px no-repeat;display:grid;place-items:center;font-size:24px}
+.player .info{min-width:0;flex:1}
+.player .tit{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.player .art{color:var(--sub);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.player .bts{display:flex;gap:4px;margin-top:6px}
+.player .bt{width:34px;height:30px;border-radius:999px;border:1px solid var(--borda);background:var(--vidro);color:var(--txt);cursor:pointer;font-size:14px;line-height:1;transition:transform .15s,border-color .2s}
+.player .bt:hover{border-color:#c79bff} .player .bt:active{transform:scale(.92)}
+.player .bt.pp{width:42px}
+.player .dicaP{color:var(--sub);font-size:12.5px} .player .dicaP a{color:var(--ouro)}
+
+/* Letras sincronizadas: painel independente dos avisos do Vigia. */
+.player{flex-wrap:wrap}
+.player .letra-painel{flex:0 0 100%;min-width:0;border-top:1px solid rgba(199,155,255,.2);padding-top:9px}
+.player .letra-painel[hidden],.player .letra-corpo[hidden]{display:none}
+.letra-topo{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.letra-toggle{border:0;background:none;color:#d5b5ff;font:600 12px "Inter Tight",system-ui;letter-spacing:.08em;cursor:pointer;padding:5px 0}
+.letra-timing{display:flex;align-items:center;gap:6px;color:var(--sub);font:11px system-ui;font-variant-numeric:tabular-nums}
+.letra-trilha{height:3px;background:rgba(199,155,255,.18);border-radius:4px;margin:8px 0 5px;overflow:hidden}
+.letra-trilha span{display:block;width:0%;height:100%;background:linear-gradient(90deg,#9b7bff,#e6c8ff);transition:width .15s linear}
+.letra-status{font:12px/1.4 system-ui;color:var(--sub);padding:8px 0;text-align:center}
+.letra-lista{height:clamp(95px,25vh,200px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#795baf transparent;mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent);padding:60px 4px}
+.letra-lista[hidden]{display:none}
+.letra-linha{font:600 15px/1.35 "Inter Tight",system-ui;color:rgba(244,241,234,.45);padding:8px 3px;transition:color .22s;font-size .22s;text-align:center;overflow-wrap:anywhere}
+.letra-linha.ativa{font-size:18px;color:#fff;text-shadow:0 0 18px rgba(199,155,255,.55)}
+.letra-linha.passada{color:rgba(244,241,234,.3)}
+.letra-rodape{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:7px;color:var(--sub);font:10px system-ui}
+.letra-ajuste{display:flex;align-items:center;gap:4px}
+.letra-ajuste button{border:1px solid var(--borda);border-radius:7px;background:var(--vidro);color:var(--txt);font:11px system-ui;cursor:pointer;padding:4px 7px}
+.letra-ajuste button:hover{border-color:#c79bff}
+@media(max-height:650px){.letra-lista{height:110px}}
+
+@media (max-width:1250px){.player{bottom:auto;top:72px}} /* tela estreita: não cobre os botões de baixo */
 </style>
 <!-- Vigia: identidade visual -->
 <meta name="theme-color" content="#05060b">
@@ -146,19 +182,134 @@ canvas#ceu{position:fixed;inset:0;width:100%;height:100%;display:block}
       <div class="dock">
         <button class="mag" id="bResp" title="Responder a última mensagem do WhatsApp por voz">💬 Responder</button>
         <button class="mag" id="bMusica" title="Liga com música tocando: pausa os comandos de voz contínuos, deixa a voz mais alta e adapta a gravação ao som da música">🎵 Modo música</button>
+        <button class="mag" id="bConfig" title="Chaves de IA, voz, atalhos, limite de envios e memória">⚙️ Configurações</button>
         <button class="mag segurar" id="bTchau" title="Segure para desligar o PC">🌙 Até amanhã <small>segure</small></button>
       </div>
       <div class="lista" id="lista"></div>
     </div>
   </footer>
 </div>
+<div class="cfg-fundo" id="cfg" hidden role="dialog" aria-label="Configurações do Vigia">
+  <div class="cfg-caixa">
+    <div class="cfg-topo"><b>⚙️ Configurações</b><button class="mag" id="cfgFechar" aria-label="Fechar">✕</button></div>
+    <div class="cfg-corpo">
+      <section class="cfg-sec"><h3>Saúde do Vigia</h3><div id="cfgSaude" class="cfg-saude">—</div></section>
+      <section class="cfg-sec"><h3>Envios pelo ChatGPT</h3>
+        <p id="cfgEnvios">—</p><button class="mag" id="cfgZerar">Zerar contador agora</button></section>
+      <div id="cfgCampos"></div>
+      <section class="cfg-sec"><h3>Memória <small id="cfgPasta"></small></h3>
+        <div id="cfgFatos" class="cfg-fatos"></div>
+        <div class="cfg-linha"><input id="cfgNovoFato" placeholder="Ex.: Bombas Exemplo é fornecedor de bombas centrífugas"><button class="mag" id="cfgAddFato">Guardar</button></div>
+        <p class="cfg-dica">Também por voz: "Vigia, anota que…" e "esquece que…".</p></section>
+    </div>
+    <div class="cfg-base"><span id="cfgMsg"></span><button class="mag pri" id="cfgSalvar">Salvar</button></div>
+  </div>
+</div>
+<style>
+.cfg-fundo{position:fixed;inset:0;z-index:20;background:rgba(3,4,8,.72);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px}
+.cfg-fundo[hidden]{display:none}
+.cfg-caixa{width:min(720px,100%);max-height:100%;display:flex;flex-direction:column;background:#0d0f18;border:1px solid var(--borda);border-radius:18px;overflow:hidden}
+.cfg-topo,.cfg-base{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--borda)}
+.cfg-base{border-bottom:0;border-top:1px solid var(--borda)} .cfg-base span{color:var(--sub);font-size:13px}
+.cfg-corpo{overflow:auto;padding:6px 18px 18px}
+.cfg-sec h3{font-size:14px;color:var(--ouro);margin:18px 0 8px;letter-spacing:.02em} .cfg-sec h3 small{color:var(--sub);font-weight:400}
+.cfg-sec label{display:block;font-size:13px;color:var(--sub);margin:10px 0 4px}
+.cfg-sec input,.cfg-sec select{width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--borda);background:rgba(255,255,255,.04);color:var(--txt);font:inherit;font-size:14px}
+.cfg-sec p{margin:4px 0 10px;font-size:14px}
+.cfg-linha{display:flex;gap:8px;margin-top:8px} .cfg-linha input{flex:1}
+.cfg-fatos{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
+.cfg-fato{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:14px;padding:7px 10px;border-radius:10px;background:var(--vidro)}
+.cfg-fato button{background:none;border:0;color:var(--verm);cursor:pointer;font-size:13px}
+.cfg-dica{color:var(--sub);font-size:12px!important}
+.cfg-tecla{cursor:pointer}
+.cfg-saude{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px;font-size:13px}
+.cfg-saude div{padding:7px 10px;border-radius:10px;background:var(--vidro)} .cfg-saude .ruim{color:var(--verm)}
+.cfg-saude .probs{grid-column:1/-1;color:var(--sub);font-size:12px;white-space:pre-line}
+.cfg-fato small{color:var(--sub)}
+</style>
+<script>
+(function(){
+  const $c=id=>document.getElementById(id);
+  const chaveK=new URLSearchParams(location.search).get('k')||'';
+  const api=(p,corpo)=>fetch(p+(p.includes('?')?'&':'?')+'k='+encodeURIComponent(chaveK),corpo?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)}:{}).then(r=>r.json());
+  const esc=s=>String(s??'').replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+  function mostrarEnvios(e){ $c('cfgEnvios').textContent = e ? `${e.usados} de ${e.limite} envios usados na última hora${e.usados?` · próxima vaga em ${e.liberaEm} min`:''}` : 'Conector do ChatGPT desligado.'; }
+  function mostrarSaude(s){ if(!s){ $c('cfgSaude').textContent='—'; return; }
+    const it=(rot,val,ruim)=>`<div${ruim?' class="ruim"':''}>${esc(rot)}: <b>${esc(val)}</b></div>`;
+    $c('cfgSaude').innerHTML=(s.ias||[]).map(i=>it('IA '+i.nome,i.ok?'pronta':'esfriando até '+i.volta,!i.ok)).join('')
+      +it('Memória',s.teledisco||'?',/fora do ar/.test(s.teledisco||''))
+      +it('WhatsApp',s.whatsapp||'?',s.whatsapp!=='conectado')+it('Página',s.pagina||'?')
+      +it('Lembretes marcados',s.lembretes??'?')+it('Cotações sem resposta (+2 dias)',s.cotacoesSemResposta??'?')
+      +`<div class="probs">${(s.problemas&&s.problemas.length)?'Problemas nas últimas 3 h:\n'+esc(s.problemas.join('\n')):'Nenhum problema nas últimas 3 h.'}</div>`; }
+  function mostrarFatos(l){ $c('cfgFatos').innerHTML = l.length ? l.map(f=>`<div class="cfg-fato"><span>${esc(f.texto)}${f.auto?' <small>· 🌙 aprendido sozinho</small>':''}</span><button data-f="${esc(f.texto)}">apagar</button></div>`).join('') : '<p class="cfg-dica">Nada guardado ainda.</p>'; }
+  async function abrir(){
+    $c('cfg').hidden=false; $c('cfgMsg').textContent='Carregando…';
+    const d=await api('/config').catch(()=>null); if(!d||d.erro){ $c('cfgMsg').textContent='Não consegui ler as configurações.'; return; }
+    mostrarEnvios(d.envios); mostrarSaude(d.saude); mostrarFatos(d.memoria.fatos); $c('cfgPasta').textContent='· '+d.memoria.pasta;
+    const grupos={}; d.campos.forEach(c=>(grupos[c.grupo]=grupos[c.grupo]||[]).push(c));
+    $c('cfgCampos').innerHTML = Object.entries(grupos).map(([g,cs])=>`<section class="cfg-sec"><h3>${esc(g)}${g==='Inteligência'?` <small>· ativas: ${esc(d.provedores.join(', ')||'nenhuma')}</small>`:''}</h3>`+cs.map(c=>{
+      const id='cf_'+c.chave;
+      const campo = c.opcoes ? `<select id="${id}" data-k="${c.chave}"><option value="">(padrão)</option>${c.opcoes.map(o=>`<option ${o===c.valor?'selected':''}>${esc(o)}</option>`).join('')}</select>`
+        : `<input id="${id}" data-k="${c.chave}" ${c.segredo?'type="password" autocomplete="off" placeholder="'+(c.preenchido?'•••• preenchida (deixe vazio para manter)':'não preenchida')+'"':`value="${esc(c.valor)}" placeholder="${esc(c.padrao||'')}"`} ${c.grupo==='Atalhos'?'class="cfg-tecla" readonly title="Clique e aperte a tecla ou combinação"':''}>`;
+      return `<label for="${id}">${esc(c.rotulo)}</label>${campo}`; }).join('')+(g==='Atalhos'?'<p class="cfg-dica">Clique no campo e aperte a tecla (ex.: Page Up, F9, Ctrl+Alt+V). Backspace desliga o atalho.</p>':'')+'</section>').join('');
+    $c('cfgMsg').textContent='Atalhos, vozes e chaves valem depois de reiniciar o Vigia. O limite de envios vale na hora.';
+  }
+  // captura de tecla para os atalhos
+  document.addEventListener('keydown',ev=>{
+    const el=ev.target; if(!el.classList||!el.classList.contains('cfg-tecla')) return;
+    ev.preventDefault();
+    if(ev.key==='Backspace'||ev.key==='Delete'){ el.value='0'; return; }
+    if(['Control','Alt','Shift','Meta'].includes(ev.key)) return;
+    const nomes={PageUp:'PageUp',PageDown:'PageDown',Insert:'Insert',Pause:'Pause',ScrollLock:'ScrollLock',Home:'Home',End:'End',' ':'Espaco',Enter:'Enter',Escape:'Esc'};
+    const tecla = nomes[ev.key] || (/^F\d{1,2}$/.test(ev.key)?ev.key:ev.key.length===1?ev.key.toUpperCase():ev.key);
+    el.value=[ev.ctrlKey&&'Ctrl',ev.altKey&&'Alt',ev.shiftKey&&'Shift',ev.metaKey&&'Win',tecla].filter(Boolean).join('+');
+  });
+  $c('bConfig').addEventListener('click',abrir);
+  $c('cfgFechar').addEventListener('click',()=>{ $c('cfg').hidden=true; });
+  $c('cfg').addEventListener('click',ev=>{ if(ev.target.id==='cfg') $c('cfg').hidden=true; });
+  $c('cfgZerar').addEventListener('click',async()=>{ const d=await api('/config/envios',{}); mostrarEnvios(d.envios); $c('cfgMsg').textContent='Contador zerado.'; });
+  $c('cfgAddFato').addEventListener('click',async()=>{ const v=$c('cfgNovoFato').value.trim(); if(!v) return; const d=await api('/config/memoria',{adicionar:v}); $c('cfgNovoFato').value=''; mostrarFatos(d.fatos); });
+  $c('cfgFatos').addEventListener('click',async ev=>{ const f=ev.target.dataset&&ev.target.dataset.f; if(!f) return; const d=await api('/config/memoria',{apagar:f}); mostrarFatos(d.fatos); });
+  $c('cfgSalvar').addEventListener('click',async()=>{
+    const novos={}; document.querySelectorAll('#cfgCampos [data-k]').forEach(el=>{ novos[el.dataset.k]=el.value; });
+    const d=await api('/config',novos).catch(()=>null);
+    $c('cfgMsg').textContent = !d||d.erro ? 'Não consegui salvar.' : d.alteradas.length ? `Salvo (${d.alteradas.length} ${d.alteradas.length===1?'item':'itens'}). Reinicie o Vigia para valer tudo.` : 'Nada mudou.';
+    const e=await api('/config'); mostrarEnvios(e.envios);
+  });
+})();
+</script>
 <div class="dica" id="dica">Clique para responder a última mensagem</div>
 <div class="credito">Vigia · software livre <a href="https://github.com/eudollyn/vigia/blob/main/LICENSE" target="_blank" rel="noopener">AGPL-3.0</a> · <a href="https://github.com/eudollyn/vigia" target="_blank" rel="noopener">github.com/eudollyn/vigia</a></div>
+
+<div class="player" id="player" hidden aria-label="Música tocando">
+  <div class="capa" id="pCapaBox">🎵</div>
+  <div class="info">
+    <div id="pTocando">
+      <div class="tit" id="pTit">—</div>
+      <div class="art" id="pArt"></div>
+      <div class="bts">
+        <button class="bt" data-c="anterior" title="Anterior">⏮</button>
+        <button class="bt pp" data-c="tocar-pausar" id="pPP" title="Tocar / pausar">⏸</button>
+        <button class="bt" data-c="proxima" title="Próxima">⏭</button>
+      </div>
+    </div>
+    <div class="dicaP" id="pDica" hidden></div>
+  </div>
+  <section class="letra-painel" id="letraPainel" hidden aria-label="Letras sincronizadas">
+    <div class="letra-topo"><button type="button" class="letra-toggle" id="letraToggle" aria-expanded="true">LETRAS AO VIVO ▾</button><div class="letra-timing"><span id="letraTempo">--:--</span><span>/</span><span id="letraDuracao">--:--</span></div></div>
+    <div class="letra-corpo" id="letraCorpo">
+      <div class="letra-trilha"><span id="letraProgresso"></span></div>
+      <div class="letra-status" id="letraStatus" role="status">Buscando letra...</div>
+      <div class="letra-lista" id="letraLista" hidden></div>
+      <div class="letra-rodape"><span id="letraFonte">LRCLIB</span><div class="letra-ajuste"><button type="button" id="letraMenos" title="Atrasar letra em 0,5 s">−</button><button type="button" id="letraOffset" title="Zerar ajuste de sincronização">0,0 s</button><button type="button" id="letraMais" title="Adiantar letra em 0,5 s">+</button></div></div>
+    </div>
+  </section>
+</div>
 
 <div class="abrir" id="abrir">
   <div class="caixa"><span class="vigia-marca vigia-marca-abertura" aria-hidden="true"></span>
     <h1>Vigia</h1>
-    <p>Mensagens, voz e comandos neste aparelho.</p>
+    <p>Mensagens, voz e comandos neste notebook.</p>
     <button class="btn" id="b">Ativar som e microfone</button>
   </div>
 </div>
@@ -167,7 +318,7 @@ canvas#ceu{position:fixed;inset:0;width:100%;height:100%;display:block}
 const k = new URLSearchParams(location.search).get('k');
 const $ = (id) => document.getElementById(id);
 const logoVigia = new Image(); logoVigia.src = $("vigia-favicon").href;
-let NOME = '';
+let NOME = 'Sr. João';
 
 /* ---------------- relógio e saudação ---------------- */
 function relogio(){
@@ -356,7 +507,7 @@ $('bResp').addEventListener('click', e => {
   h.addEventListener('mouseleave', () => { clearInterval(it); relogio(); });
 })();
 // selos explicam o que significam
-$('cConex').title='Ligação com o PC (Vigia)'; $('cMic').title='Microfone deste aparelho para o "responda"'; $('cCmd').title='Comandos de voz: "mande um áudio para …", "leia (a última mensagem)", "ouça o áudio", "responda (a última mensagem)", "envia mensagem para …", "me lembra às … de …", "até amanhã", "cancela"';
+$('cConex').title='Ligação com o PC (Vigia)'; $('cMic').title='Microfone deste notebook para o "responda"'; $('cCmd').title='Comandos de voz: "mande um áudio para …", "leia (a última mensagem)", "ouça o áudio", "responda (a última mensagem)", "envia mensagem para …", "me lembra às … de …", "até amanhã", "cancela"';
 
 /* ---------------- áudio (falas do Vigia) ---------------- */
 let actx = null;
@@ -557,7 +708,7 @@ async function ouvirAgora(p){
 
 /* ---------------- comandos de voz contínuos ---------------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec=null, pausa=0, recAtivo=false;
+let rec=null, pausa=0, recAtivo=false, conversaAte=0;
 function pausar(){ pausa++; try{ rec && rec.abort(); }catch(e){} }
 // espera a escuta de comandos terminar de verdade (no máximo 1 s) antes de abrir outro reconhecimento
 let avisarFimRec = [];
@@ -570,7 +721,7 @@ function aplicarMusica(){
   if (musica){ try{ rec.abort(); }catch(e){} chip('cCmd','musica','Comandos pausados (música)'); }
   else { chip('cCmd','ok','Comandos'); ligarRec(); }
 }
-function setMusica(v){ musica=v; try{ localStorage.setItem('vigia-musica', v?'1':'0'); }catch(e){} aplicarMusica();
+function setMusica(v){ musica=v; try{ localStorage.setItem('vigia-musica', v?'1':'0'); }catch(e){} aplicarMusica(); if (typeof loopPlayer==='function') loopPlayer();
   estado(v ? 'Modo música ligado: comandos de voz pausados' : 'Modo música desligado: ouvindo comandos de novo','cmd');
   setTimeout(()=>{ if(anima.modo==='cmd') estado('Esperando mensagens…'); },3500); }
 function iniciarComandos(){
@@ -579,19 +730,33 @@ function iniciarComandos(){
   rec.onend=()=>{ recAtivo=false; avisarFimRec.splice(0).forEach(f=>f()); if(!pausa) setTimeout(ligarRec,400); };
   rec.onerror=e=>{ recAtivo=false; if(e.error==='not-allowed'||e.error==='service-not-allowed'){ chip('cCmd','mal','Comandos bloqueados'); rec=null; } };
   rec.onresult=e=>{ for(let i=e.resultIndex;i<e.results.length;i++){ if(!e.results[i].isFinal) continue;
-    const t=e.results[i][0].transcript.trim(); const s=t.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); let c=null;
+    const t=e.results[i][0].transcript.trim(); let s=t.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); let c=null;
+    // "Vigia, ..." chama o assistente; o resto da frase ainda pode ser um comando ("Vigia, que horas são?")
+    const chamou = /^\W*(ei\W+|oi\W+|o\W+)?vigia\b/.test(s); if(chamou) s=s.replace(/^\W*(ei\W+|oi\W+|o\W+)?vigia\W*/,'');
     // "até amanhã" e "cancela" só valem como frase curta (até 4 palavras), nunca no meio de uma conversa
     const curta = s.split(/\s+/).filter(Boolean).length <= 4;
-    if(CANCELAR.test(s)) { c='cancela'; pararTudo(); } // "cancelar" em QUALQUER frase: para tudo na hora
-    else if(/^\W*(pode\s+)?(abra|abre|abrir|abri)\s+(o\s+|os\s+)?(ultimo\s+)?links?\b/.test(s)) c='abrir-link'; // "abra o link (da Ana)"
-    // e-mail a qualquer momento: "leia o e-mail", "lê esse e-mail", "leia o e-mail da Ana", "leia o e-mail inteiro", "quem mandou o último e-mail?"
+    // lembretes: "quais lembretes eu tenho?", "apaga/cancela o lembrete do cliente", "adia 10 minutos" (antes do "cancelar" geral)
+    if(/^\W*(quais|que|meus|lista|liste|tenho)\b.{0,25}\blembretes?\b|^\W*(apaga|apague|apagar|cancela|cancele|cancelar|remove|remova|exclui|tira)\w*\b.{0,30}\blembretes?\b|^\W*(adia|adie|adiar|soneca)\b.{0,10}\d|^\W*(me\s+)?lembra\s+(de novo|outra vez|novamente)\b/.test(s)) c='lembrete';
+    // escolher a sugestão de resposta: "manda a segunda", "responde com a primeira", "a terceira"
+    else if(/^\W*(vigia\W+)?((pode|entao|vai|quero|escolho|usa|use|vai de|vai com)\s+)*((manda|mande|mandar|envia|envie|enviar|responde|responda|responder)\s+)?((com|de|a|o)\s+)*(primeira|segunda|terceira)(\s+(opcao|sugestao|ai|mesmo|ela|vigia))*\W*$/.test(s)) c='usar-sugestao';
+    // cotações: "cobra o evento 300123", "quais cotações estão pendentes?", "quem não respondeu o evento 300123?"
+    else if(/^\W*(cobra|cobre|cobrar)\b.{0,40}\b(evento|cota\w*|fornecedor\w*|3\d{5})\b/.test(s)) c='cobrar';
+    else if(/\b(cotac\w*|fornecedor\w*|evento\s+3\d{5})\b/.test(s) && /^\W*(quais|qual|quantas|quantos|quem|o que|tem|ha|alguma|algum|como)\b/.test(s)) c='assistente';
+    else if(CANCELAR.test(s)) { c='cancela'; pararTudo(); } // "cancelar" em QUALQUER frase: para tudo na hora
+    else if(/^\W*(pode\s+)?(abra|abre|abrir|abri)\s+(o\s+|os\s+)?(ultimo\s+)?links?\b/.test(s)) c='abrir-link'; // "abra o link (do Ana)"
+    // e-mail a qualquer momento: "leia o e-mail", "lê esse e-mail", "leia o e-mail da Júlia", "leia o e-mail inteiro", "quem mandou o último e-mail?"
     else if(/^\W*(pode\s+)?(me\s+)?(le|leia|ler|lea|lia|abre|abra|mostra|fala)\s+(pra mim\s+|para mim\s+)?((o|esse|este|aquele|a)\s+)?(meu\s+)?(ultimo\s+|novo\s+)?e-?\s?mail\b|^\W*o que (diz|dizia|fala|falou) (o|esse|aquele) (ultimo )?e-?\s?mail\b|^\W*(de )?quem (me )?(mandou|enviou|e|era) (o |esse )?(ultimo )?e-?\s?mail\b/.test(s)) c='leia-email';
-    // "silencia a Ana (por 2 horas)" / "volta a avisar a Ana"
+    // "silencia o Ana (por 2 horas)" / "volta a avisar o Ana"
     else if(/^\W*(pode\s+)?(volta|voltar|volte)\s+a\s+(avisar|falar)\s+\S|^\W*(tira|tirar|tire)\s+o\s+silencio\s+\S|^\W*(dessilencia|dessilenciar|desmuta|desmutar)\s+\S/.test(s)) c='dessilenciar';
     else if(/^\W*(pode\s+)?(silencia|silencie|silenciar|pausa|pause|pausar|muta|mute|mutar)\s+\S/.test(s)) c='silenciar';
-    // "encaminha essa mensagem para a Ana" / "encaminha a última mensagem do Bruno pra Ana"
+    // "encaminha essa mensagem para o Ana" / "encaminha a última mensagem do Bruno pro Ana"
     else if(/^\W*(pode\s+)?(encaminh\w*|repass\w*|reenvi\w*)\b/.test(s)) c='encaminhar';
-    // perguntas sobre as mensagens: "o que a Ana falou sobre o carro?", "qual o valor que o Bruno passou?"
+    // assistente (conversa contínua com memória): "Vigia, ...", pesquisas, sugestões de resposta, memória
+    else if(/^\W*(pesquisa|pesquise|procura|procure|busca|busque|me (fala|explica|conta)|explica)\b.{0,15}\b(sobre|na internet|no google)\b/.test(s)
+         || /^\W*(guarda|guarde|anota|anote|memoriza|memorize|lembre[- ]se|esquece que|esqueca que|muda de assunto|nova conversa)\b/.test(s)
+         || /^\W*o que voce (sabe|lembra)\b/.test(s)
+         || /^\W*(quando eu (falar|disser|digo|falo)|se eu (falar|disser)|toda vez que eu (falar|disser))\s+\S/.test(s)) c='assistente';
+    // perguntas sobre as mensagens: "o que o Ana falou sobre o carro?", "qual o valor que o Bruno passou?"
     else if(/^\W*(o que|oque|qual|quais|quanto|quantos|quantas|quando|onde|quem|que horas|que dia)\b.*\b(falou|falaram|disse|disseram|mandou|mandaram|passou|passaram|pediu|pediram|perguntou|comentou|marcou|enviou|combinou|avisou|respondeu|escreveu|contou|explicou)\b/.test(s)
          || /^\W*(procura|procure|pesquisa|pesquise|busca|busque)\b.*\b(mensage\w*|conversa|whats\w*|zap|e-?mails?|historico)\b/.test(s)) c='perguntar';
     // respostas rápidas: hora, tempo, e-mails de hoje, repete
@@ -601,13 +766,13 @@ function iniciarComandos(){
     else if(/^\W*(repete|repita|repetir|fala de novo|diz de novo|fala outra vez|o que voce (disse|falou)|como e que e)(\s+(por favor|ai|vigia))?\W*$/.test(s)) c='repete';
     else if(/^\W*(envia|envie|enviar|manda|mande|mandar|grava|grave|gravar)\b.{0,12}\baudio\b/.test(s)) c='enviar-audio';
     else if(/^\W*(envia|envie|enviar|manda|mande|mandar)\b.*\bmensage/.test(s)) c='enviar';
-    // recado: "fala pra Aninha responder logo", "avisa o Bruno que eu vou atrasar", "pede pra Bia me ligar"
+    // recado: "fala pro Aninha responder logo", "avisa o Bruno que eu vou atrasar", "pede pra Carla me ligar"
     else if(/^\W*(fala|fale|diz|diga|avisa|avise|pede|peca|manda|mande)\s+(pro|pra|para|pros|pras|ao|a|o)\s+(?!que\b|isso\b|de novo\b)\S+\s+\S/.test(s)) c='recado';
     else if(/^\W*(me\s+)?(lembra|lembre|lembrar|cria um lembrete|criar lembrete|lembrete)\b/.test(s)) c='lembrete';
     // "até amanhã" só como a FRASE INTEIRA (com no máximo "tchau/valeu/boa noite" antes e "Vigia" depois):
     // "vamos conversar até amanhã" desligou o PC por engano
     else if(/^\W*((tchau|valeu|boa noite|ok)\W+)?ate amanha(\W+(vigia|jarvis))?\W*$/.test(s)) c='ate-amanha';else if(curta && /\brespond/.test(s) && !/^\W*(responda|responde|responder)\s+\S/.test(s)) c='responda';
-    // com o NOME: "ouça o último áudio da Ana", "leia a última mensagem da Bia", "responda o Bruno (com áudio)"
+    // com o NOME: "ouça o último áudio do Ana", "leia a última mensagem da Carla", "responda o Diego (com áudio)"
     else if(/^\W*(ouca|ouve|ouvir|escuta|escute|escutar|toca|toque|tocar|reproduz\w*)\b.{0,30}\baudios?\b.*\b(d[oa]s?|de)\s+\S/.test(s)) c='ouca-de';
     else if(/^\W*(pode\s+)?(leia|le|ler)\b.{0,30}\b(d[oa]s?|de)\s+\S/.test(s) || /^\W*(leia|le|ler)\s+o que\b/.test(s)) c='leia-de';
     else if(/^\W*(responda|responde|responder)\s+\S/.test(s)) c='responda-de';
@@ -615,6 +780,12 @@ function iniciarComandos(){
     // "leia", "lê aí", "leia pra mim", "leia essa mensagem", "pode ler por favor", "o que diz?"
     else if(/^\W*(pode\s+)?(me\s+)?(leia|le|ler|lea|lia)(\s+(pra mim|para mim|ai|isso|essa|esta|ela|ele|a|o|ultima|ultimo|mensagem|recado|por favor|vigia|de novo|agora))*\W*$/.test(s)
          || /^\W*o que (diz|dizia|ela disse|ele disse|disse|ela falou|ele falou|ela mandou|ele mandou)\W*$/.test(s)) c='leia';
+    // conversa contínua: logo depois de uma pergunta, a próxima frase (sem comando) continua o assunto
+    if(!c && chamou && s.split(/\s+/).filter(Boolean).length >= 2) c='assistente';
+    // sem continuação automática: com gente conversando por perto, ele respondia tudo. Para continuar o assunto,
+    // comece com "Vigia, …" (ele lembra do assunto por 15 min) ou use o atalho Page Up.
+    if(c==='assistente' || c==='perguntar') conversaAte = Date.now() + 45000;
+    else if(c) conversaAte = 0;
     if(c){ estado('“'+t+'”','cmd'); setTimeout(()=>{ if(anima.modo==='cmd') estado('Esperando mensagens…'); },4000);
       fetch('/comando?k='+k+'&c='+c+'&t='+encodeURIComponent(t),{method:'POST'}).catch(()=>{}); } } };
   chip('cCmd','ok','Comandos'); aplicarMusica(); ligarRec();
@@ -648,6 +819,117 @@ $('b').onclick = async () => {
   es.addEventListener('config', e=>{ const c=JSON.parse(e.data); if('nome' in c){ NOME=c.nome; relogio(); } });
   iniciarComandos();
 };
+
+/* ---------------- mini player (modo música) ----------------
+   O "Leitor de música" do notebook manda para o Vigia a música que o Windows está tocando (Spotify etc.);
+   a página pergunta ao Vigia a cada 2 s, só com o modo música ligado. */
+
+/* Relogio local interpolado: cada amostra corrige pausa, salto ou troca. */
+let letraChave='', letraLinhas=[], letraIndex=-2, letraOffset=0, letraPedido=0, letraAmostra=null, letraTentativa=0, letraBuscando=false, letraAberta=true;
+try { letraAberta=localStorage.getItem('vigia-letra-aberta')!=='0'; }catch{}
+function letraAbrir(){
+  $('letraCorpo').hidden=!letraAberta;
+  $('letraToggle').setAttribute('aria-expanded',String(letraAberta));
+  $('letraToggle').textContent=letraAberta?'LETRAS AO VIVO ▾':'LETRAS AO VIVO ▸';
+}
+$('letraToggle').addEventListener('click',()=>{letraAberta=!letraAberta;try{localStorage.setItem('vigia-letra-aberta',letraAberta?'1':'0')}catch{}letraAbrir();letraIndex=-2});
+letraAbrir();
+function letraAjustar(delta){letraOffset=delta===null?0:Math.max(-10,Math.min(10,letraOffset+delta));$('letraOffset').textContent=(letraOffset>0?'+':'')+letraOffset.toFixed(1).replace('.',',')+' s';letraIndex=-2}
+$('letraMenos').addEventListener('click',()=>letraAjustar(-.5));
+$('letraMais').addEventListener('click',()=>letraAjustar(.5));
+$('letraOffset').addEventListener('click',()=>letraAjustar(null));
+function letraReset(){
+  letraPedido++;letraChave='';letraLinhas=[];letraIndex=-2;letraAmostra=null;letraTentativa=0;letraBuscando=false;
+  $('letraPainel').hidden=true;$('letraLista').hidden=true;$('letraLista').replaceChildren();$('letraFonte').textContent='LRCLIB';$('letraFonte').title='';
+  $('letraTempo').textContent='--:--';$('letraDuracao').textContent='--:--';$('letraProgresso').style.width='0%';
+}
+function letraMensagem(t){$('letraStatus').textContent=t;$('letraStatus').hidden=false;$('letraLista').hidden=true}
+const letraMensagens={instrumental:'Faixa instrumental.', 'sem-letra':'Letra não encontrada para esta versão.', 'sem-sincronia':'Esta faixa não tem letra temporizada.', limite:'Serviço de letras temporariamente ocupado.', indisponivel:'Serviço de letras indisponível. Tentarei novamente.', aguardando:'Aguardando a faixa atual…'};
+async function letraBuscar(faixa){
+  if(letraBuscando)return;letraBuscando=true;
+  const pedido=++letraPedido;letraMensagem('Buscando letra sincronizada…');
+  try{
+    const r=await fetch('/musica/letras?k='+encodeURIComponent(k)+'&faixa='+encodeURIComponent(faixa),{cache:'no-store',signal:AbortSignal.timeout(30000)});
+    const obj=await r.json();
+    if(pedido!==letraPedido||faixa!==letraChave)return;
+    if(obj.faixa&&obj.faixa!==faixa)return;
+    letraLinhas=Array.isArray(obj.linhas)?obj.linhas.filter(x=>Number.isFinite(x.t)&&typeof x.texto==='string'):[];
+    if(letraLinhas.length){
+      const frag=document.createDocumentFragment();
+      for(const x of letraLinhas){const d=document.createElement('div');d.className='letra-linha';d.textContent=x.texto||'· · ·';frag.appendChild(d)}
+      $('letraLista').replaceChildren(frag);$('letraLista').hidden=false;$('letraStatus').hidden=true;letraIndex=-2;
+      $('letraFonte').textContent=obj.aproximada?'LRCLIB · versão aproximada':'LRCLIB';
+      $('letraFonte').title=obj.aproximada?'Duração da edição difere '+obj.diferenca+' s. Use − e + para ajustar.':'';
+      letraTentativa=Infinity;
+    }else{
+      letraMensagem(letraMensagens[obj.estado]||'Letra ainda não disponível.');
+      letraTentativa=Date.now()+(['limite','indisponivel','aguardando'].includes(obj.estado)?60000:600000);
+    }
+  }catch(e){if(pedido===letraPedido){letraMensagem(letraMensagens.indisponivel);letraTentativa=Date.now()+60000}}
+  finally{if(pedido===letraPedido)letraBuscando=false}
+}
+function letraAtualizar(m){
+  $('letraPainel').hidden=false;
+  if(!m.faixa||!Number.isFinite(m.duracao)||m.duracao<=0){
+    if(letraChave)letraReset();$('letraPainel').hidden=false;letraMensagem('Aguardando tempo de reprodução. Atualize o Leitor de música se necessário.');return;
+  }
+  if(letraChave!==m.faixa){letraReset();$('letraPainel').hidden=false;letraChave=m.faixa;letraAjustar(null)}
+  if(Number.isFinite(m.posicao))letraAmostra={pos:m.posicao,dur:m.duracao,tocando:m.tocando,rate:m.velocidade||1,at:performance.now()};
+  else {letraAmostra=null;letraMensagem('O player ainda não informou a posição da música.');return}
+  if(!letraLinhas.length&&Date.now()>=letraTentativa)letraBuscar(m.faixa);
+  else if(letraLinhas.length){$('letraLista').hidden=false;$('letraStatus').hidden=true}
+}
+function letraFmt(t){if(!Number.isFinite(t))return '--:--';t=Math.max(0,Math.floor(t));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')}
+function letraAnimar(){
+  if(!musica||!letraAmostra||$('letraPainel').hidden)return;
+  const a=letraAmostra,elapsed=(performance.now()-a.at)/1000;
+  const t=Math.max(0,Math.min(a.dur,a.pos+(a.tocando?Math.min(3,elapsed)*a.rate:0)));
+  $('letraTempo').textContent=letraFmt(t);$('letraDuracao').textContent=letraFmt(a.dur);$('letraProgresso').style.width=(100*t/a.dur)+'%';
+  if(!letraLinhas.length||!letraAberta)return;
+  const q=t+letraOffset;let lo=0,hi=letraLinhas.length;
+  while(lo<hi){const mid=(lo+hi)>>1;if(letraLinhas[mid].t<=q)lo=mid+1;else hi=mid}
+  const i=lo-1;if(i===letraIndex)return;letraIndex=i;
+  const list=$('letraLista'), children=list.children;
+  for(let n=0;n<children.length;n++){children[n].classList.toggle('ativa',n===i);children[n].classList.toggle('passada',n<i)}
+  const el=children[Math.max(0,i)];
+  if(el){const rect=el.getBoundingClientRect(),view=list.getBoundingClientRect();list.scrollTo({top:list.scrollTop+rect.top-view.top-(list.clientHeight-rect.height)/2,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})}
+}
+setInterval(letraAnimar,100);
+
+let capaAtual = null, timerPlayer = null, pedidoPlayer=0;
+async function atualizarPlayer(){
+  const pedido=++pedidoPlayer;
+  if (!musica){ $('player').hidden = true; letraReset(); return; }
+  let m = null; try { m = await (await fetch('/musica?k='+k, { cache:'no-store', signal:AbortSignal.timeout(6000) })).json(); } catch(e) {}
+  if (!musica || pedido!==pedidoPlayer) return;
+  $('player').hidden = false;
+  const tocandoAlgo = m && m.instalado && m.ativo;
+  $('pTocando').hidden = !tocandoAlgo; $('pDica').hidden = !!tocandoAlgo;
+  if (!tocandoAlgo){
+    $('pDica').innerHTML = !m ? 'Sem conexão com o PC…'
+      : m.instalado ? 'Nada tocando no notebook agora.'
+      : 'Para ver a música aqui, instale o <a href="/notebook/musica.zip?k='+encodeURIComponent(k)+'">Leitor de música</a> neste notebook (uma vez só).';
+    letraReset(); capa(null); return;
+  }
+  $('pTit').textContent = m.titulo || 'Sem título'; $('pTit').title = m.titulo || '';
+  $('pArt').textContent = [m.artista, m.app].filter(Boolean).join(' · ');
+  $('pPP').textContent = m.tocando ? '⏸' : '▶'; $('pPP').title = m.tocando ? 'Pausar' : 'Tocar';
+  capa(m.capa); letraAtualizar(m);
+}
+function capa(id){
+  if (id === capaAtual) return; capaAtual = id;
+  const box = $('pCapaBox'); box.textContent = '';
+  if (!id){ box.textContent = '🎵'; return; }
+  const img = new Image(); img.className = 'capa'; img.alt = ''; img.src = '/musica/capa?k='+k+'&v='+id;
+  img.onerror = () => { box.textContent = '🎵'; }; box.appendChild(img);
+}
+document.querySelectorAll('#player .bt').forEach(b => b.addEventListener('click', () => {
+  fetch('/musica/comando?k='+k+'&c='+b.dataset.c, { method:'POST' }).catch(()=>{});
+  if (b.dataset.c === 'tocar-pausar') $('pPP').textContent = $('pPP').textContent === '⏸' ? '▶' : '⏸'; // resposta na hora; o estado real chega em seguida
+  setTimeout(atualizarPlayer, 1200); setTimeout(atualizarPlayer, 2500);
+}));
+function loopPlayer(){ clearTimeout(timerPlayer); atualizarPlayer().finally(() => { timerPlayer = setTimeout(loopPlayer, musica ? 1000 : 5000); }); }
+loopPlayer();
 </script>
 </body>
 </html>

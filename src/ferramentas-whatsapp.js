@@ -63,10 +63,10 @@ function lerFiltrosMensagens(a, extra = {}) {
   const contato = texto('contato', a.contato, 120);
   let telefone = texto('telefone', a.telefone, 40);
   const idConversa = texto('id_conversa', a.id_conversa, 120);
-  // nome com cara de telefone ("(31) 3050-6761") vira telefone
+  // nome com cara de telefone ("(31) 3000-0000") vira telefone
   const contatoEhTelefone = contato && /^[+\d\s().-]+$/.test(contato) && variantesTelefone(contato).length;
   if (contatoEhTelefone && !telefone) telefone = contato;
-  if (telefone && !variantesTelefone(telefone).length) throw erro('telefone inválido: informe o número com DDD (ex.: +55 31 3050-6761 ou 31 30506761).');
+  if (telefone && !variantesTelefone(telefone).length) throw erro('telefone inválido: informe o número com DDD (ex.: +55 31 3000-0000 ou 31 30000000).');
   const termo = texto('palavra_chave', a.palavra_chave ?? a.texto, 200);
   const data = (v, fim) => { try { return lerDataEntrada(v, fim); } catch (e) { throw erro(e.message); } };
   const desde = data(a.data_inicial ?? a.desde, false);
@@ -240,8 +240,8 @@ function executarConsulta(fonte, f, nomeFerramenta) {
 // ---------- schemas ----------
 const P = {
   contato: { type: 'string', maxLength: 120, description: 'Nome ou parte do nome do contato ou grupo (sem diferenciar maiúsculas e acentos). Ex.: "meta comercio".' },
-  telefone: { type: 'string', maxLength: 40, description: 'Telefone em qualquer formato, com DDD. Ex.: "+55 31 3050-6761", "31 30506761".' },
-  id_conversa: { type: 'string', maxLength: 120, description: 'id_conversa devolvido por outra ferramenta (ex.: 553130506761@s.whatsapp.net ou ...@g.us).' },
+  telefone: { type: 'string', maxLength: 40, description: 'Telefone em qualquer formato, com DDD. Ex.: "+55 31 3000-0000", "31 30000000".' },
+  id_conversa: { type: 'string', maxLength: 120, description: 'id_conversa devolvido por outra ferramenta (ex.: 553130000000@s.whatsapp.net ou ...@g.us).' },
   palavra_chave: { type: 'string', maxLength: 200, description: 'Trecho do texto (ou nome do arquivo) a procurar, sem diferenciar maiúsculas e acentos.' },
   data_inicial: { type: 'string', description: 'Início (inclusivo). "2026-11-25", "2026-11-25 08:00" (horário de Brasília) ou ISO com fuso.' },
   data_final: { type: 'string', description: 'Fim (inclusivo). Só a data = até 23:59:59 daquele dia em Brasília.' },

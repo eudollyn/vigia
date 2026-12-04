@@ -1,3 +1,4 @@
+# Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 # Atalho de teclado global para cortar a fala do Vigia (iniciado pelo próprio Vigia, em src/atalho.js).
 # Registra a combinação no Windows (RegisterHotKey) e escreve "atalho" na saída a cada vez que ela é apertada.
 # Sai sozinho quando o Vigia (processo -Pai) fecha. Se outro programa já usa a combinação, escreve "ocupado" e sai.

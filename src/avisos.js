@@ -49,8 +49,12 @@ function powershell(script, args, { som = false } = {}) {
   });
 }
 
+// últimos problemas (painel de saúde nas Configurações)
+const problemas = [];
+export const problemasRecentes = (ms = 3 * 3600_000) => problemas.filter((p) => Date.now() - p.quando < ms);
 export function log(msg) {
   const linha = `[${new Date().toLocaleString('pt-BR')}] ${msg}`;
+  if (/falhou|\berro\b|error|\b(429|500|503)\b|timeout|n[aã]o consegui/i.test(String(msg))) { problemas.push({ quando: Date.now(), msg: String(msg).slice(0, 160) }); if (problemas.length > 50) problemas.shift(); }
   console.log(linha);
   try { fs.appendFileSync(path.join(DADOS, 'vigia.log'), linha + '\n'); } catch {}
 }
@@ -94,7 +98,7 @@ async function vozWindows(texto) {
 let avisouVoz = false;
 
 // Ordem de tentativa: motor escolhido → Microsoft → (voz do Windows, em tocar())
-// Pronúncia: troca só no que é FALADO (PRONUNCIA=Thalyta=Talíta;Outro=Outro jeito). Palavra inteira, sem diferenciar maiúsculas.
+// Pronúncia: troca só no que é FALADO (PRONUNCIA=Ana=Aná;Outro=Outro jeito). Palavra inteira, sem diferenciar maiúsculas.
 // Consoante maiúscula sozinha é lida pelo nome da letra: "faz o L" saía "fazendão UEL"; com "éle" sai certo.
 // (Vogais ficam de fora: "A", "O", "E" sozinhos costumam ser artigo ou conjunção.)
 const NOME_LETRA = { B: 'bê', C: 'cê', D: 'dê', F: 'éfe', G: 'gê', H: 'agá', J: 'jota', K: 'cá', L: 'éle', M: 'ême', N: 'êne',
@@ -103,7 +107,7 @@ export function pronunciar(texto) {
   const mapa = new Map(config.pronuncia.map(([de, para]) => [de.toLowerCase(), para]));
   // 1) internetês → palavras ("vc" → "você", "kkkk" → "risos", "simmm" → "sim")
   // 2) nomes com pronúncia própria (PRONUNCIA) e letras soltas ("L" → "éle")
-  // separa em palavras (letras) e o resto; troca só palavras inteiras ("Thalytinha" não vira "Talítinha")
+  // separa em palavras (letras) e o resto; troca só palavras inteiras ("Aninha" não vira "Anáho")
   return expandirGirias(texto).split(/(\p{L}+)/u).map((p) => mapa.get(p.toLowerCase()) ?? NOME_LETRA[p] ?? p).join('');
 }
 async function gerarAudio(texto) {
@@ -221,12 +225,21 @@ export async function avisar(item) {
   log(`${item.prioridade.toUpperCase()} ${item.canal} ${origem}: ${item.resumo}`);
 
   if (item.prioridade === 'silencio') return; // newsletter/anúncio por e-mail: só histórico
+  // PRIORIDADE (Configurações): contatos que nunca caem em "baixa" e avisam mesmo silenciados no WhatsApp
+  const prio = String(process.env.PRIORIDADE || '').split(',').map((s) => semEmoji(s).toLowerCase().trim()).filter(Boolean);
+  const nomePrio = semEmoji(item.grupo || item.de).toLowerCase();
+  const ehPrio = prio.some((n) => nomePrio === n || nomePrio.startsWith(n + ' ') || nomePrio.includes(n));
+  if (ehPrio && item.prioridade === 'baixa') item.prioridade = 'normal';
+  if (ehPrio) item.silenciadaNoZap = false;
   if (item.prioridade === 'baixa') {
     baixa.push({ origemCurta: item.grupo || item.de });
     return;
   }
   // conversa silenciada no próprio WhatsApp: só na tela (sem voz e sem notificação), mas "leia" ainda funciona
-  if (item.silenciadaNoZap) {
+  // SEMPRE_AVISAR (Configurações): contatos que avisam e falam mesmo silenciados no WhatsApp
+  const sempre = String(process.env.SEMPRE_AVISAR || '').split(',').map((s) => semEmoji(s).toLowerCase().trim()).filter(Boolean);
+  const nomeItem = semEmoji(item.grupo || item.de).toLowerCase();
+  if (item.silenciadaNoZap && !sempre.some((n) => nomeItem === n || nomeItem.startsWith(n + ' '))) {
     mostrarNaTela(item);
     const nome = semEmoji(item.de);
     ultimoWhats = ultimoQualquer = { quando: Date.now(), item: { ...item, de: nome, grupo: item.grupo && semEmoji(item.grupo), privado: ehPrivado(item) } };

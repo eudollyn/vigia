@@ -182,6 +182,20 @@ A página tem céu animado, uma esfera que reage à voz, cartões com os último
 | **"Enviar"** / **"Pode mandar"** / **"Sim"** | Confirma o envio. |
 | **"Troca X por Y"** / **"Apaga X"** / **"Acrescenta X"** / **"Dita de novo"** | Edita a mensagem antes de enviar (na confirmação). Também dá para editar digitando na página. |
 
+### 🧠 Assistente com memória (comece com "Vigia, …" ou aperte **Page Up**)
+
+| Diga | O que acontece |
+|---|---|
+| **"Vigia, o que a Ana falou hoje?"** → **"E ela falou do jantar?"** | Conversa contínua (lembra do assunto por 15 min), com a hora real de cada mensagem e os áudios transcritos. |
+| **"Vigia, me sugere uma resposta pra Ana"** → **"manda a segunda"** | 3 opções curtas no seu jeito de escrever (aprende com o que você manda); a escolhida passa pela conferência de sempre. |
+| **"Vigia, pesquisa sobre…"** / **"quanto ficou o jogo de ontem?"** | Pesquisa na internet (Gemini com Google; Groq com busca na web). |
+| **"Vigia, anota que…"** / **"esquece que…"** | Guarda ou apaga fatos na memória (nunca guarda senha, chave ou cartão). À noite (`APRENDER_HORA`) ele aprende sozinho os fatos duradouros do dia. |
+| **"Quando eu falar Gisela é a Gisele"** | Ensina um nome que o reconhecimento de voz erra (vale para todos os comandos). |
+| **"Me lembra toda segunda às 9 da reunião"** / **"quais lembretes eu tenho?"** / **"apaga o lembrete do cliente"** / **"adia 10 minutos"** | Lembretes que repetem (todo dia, dia útil, semana, mês), listar, apagar e adiar. |
+| **"Vigia, quais cotações estão pendentes?"** / **"cobra o evento 300123"** | Cotações enviadas pelo conector do ChatGPT: quem respondeu e quem não; a cobrança pelo WhatsApp passa pela conferência. |
+
+A IA pode ser o Gemini, o Groq, o OpenRouter ou o Nemotron da NVIDIA (chaves grátis, nas ⚙️ Configurações da página); se uma falha ou estoura a cota, o Vigia tenta a próxima. As ⚙️ Configurações também mostram a **saúde do Vigia** (IAs, WhatsApp, memória, problemas das últimas horas) e os contatos com **prioridade**.
+
 > ⌨️ **Atalho de teclado:** **Page Down** faz o mesmo que dizer "cancelar", em qualquer janela do PC e sem responder "Cancelado.": para a fala no PC e na página do notebook e descarta o que estava na fila (avisos novos continuam chegando). Bom para cortar o aviso falado de um envio feito pelo ChatGPT. Troque com `ATALHO_CANCELAR` no `.env` (`0` desliga). Sozinhas valem só teclas pouco usadas (`PageDown`, `Pause`, `F9`…); as outras precisam de Ctrl/Alt/Shift/Win, e combinações com Esc não funcionam (o Windows usa Ctrl+Esc para o menu Iniciar). Se outro programa já usa a combinação, o `dados/vigia.log` avisa. Ctrl+Alt+Espaço, por exemplo, costuma já estar ocupado por outros apps. Não instala nada: um PowerShell escondido (`scripts/atalho-cancelar.ps1`) registra a tecla e fecha junto com o Vigia.
 
 > 🛡️ **Segurança contra disparo acidental:** "até amanhã" só vale como a **frase inteira** e "responda" sozinho só como **frase curta**. "Vamos conversar até amanhã" ou "tchau, até amanhã, pessoal" de uma visita não desligam nada.

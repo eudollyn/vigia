@@ -2,7 +2,7 @@
 // Leitor de WhatsApp (conexão tipo WhatsApp Web, via Baileys). SOMENTE LEITURA:
 // não envia mensagens, não marca como lido e não aparece "online".
 import makeWASocket, {
-  useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, Browsers,
+  useMultiFileAuthState, fetchLatestBaileysVersion, fetchLatestWaWebVersion, DisconnectReason, Browsers,
   normalizeMessageContent, getContentType, isJidGroup, isJidBroadcast, isJidStatusBroadcast, isJidNewsletter, jidNormalizedUser,
   downloadMediaMessage, proto,
 } from '@whiskeysockets/baileys';
@@ -187,7 +187,7 @@ export function ultimoAudio(jid) {
   return null;
 }
 
-// ---------- busca de contato/grupo pelo nome falado ("envia mensagem para Dênisson") ----------
+// ---------- busca de contato/grupo pelo nome falado ("envia mensagem para Daniel") ----------
 const gruposTodos = {}; // jid → nome do grupo
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -504,7 +504,7 @@ export async function jidDoNumero(texto) {
   return null;
 }
 
-/** Envia texto + arquivos (PDF etc.). destino = número ou nome salvo. → { para, numero } */
+/** Envia texto + arquivos (PDF etc.). destino = número ou nome salvo. → { para, numero, ids } */
 export async function enviarComArquivos(destino, texto, arquivos = []) {
   if (!sockAtual) throw new Error('O WhatsApp do Vigia não está conectado agora.');
   let jid = null, para = null;
@@ -518,12 +518,14 @@ export async function enviarComArquivos(destino, texto, arquivos = []) {
     if (r.tipo === 'varios') throw new Error(`"${destino}" bate com mais de um contato: ${r.opcoes.map((o) => o.de).join(', ')}. Diga qual, ou mande o número.`);
     jid = r.destino.jid; para = r.destino.de;
   }
-  if (texto) guardarEnviada(await sockAtual.sendMessage(jid, { text: texto }));
+  const ids = [];
+  const guardar = (m) => { if (m?.key?.id) ids.push(m.key.id); guardarEnviada(m); };
+  if (texto) guardar(await sockAtual.sendMessage(jid, { text: texto }));
   for (const a of arquivos) {
-    guardarEnviada(await sockAtual.sendMessage(jid, { document: fs.readFileSync(a.caminho), mimetype: a.tipo, fileName: a.nome }));
+    guardar(await sockAtual.sendMessage(jid, { document: fs.readFileSync(a.caminho), mimetype: a.tipo, fileName: a.nome }));
   }
   marcarConversa(idsDoContato(jid));
-  return { para, numero: jid.endsWith('@s.whatsapp.net') ? '+' + jid.split('@')[0] : null };
+  return { para, numero: jid.endsWith('@s.whatsapp.net') ? '+' + jid.split('@')[0] : null, ids };
 }
 
 /** ids de mensagens → os originais (na ordem); os que não existirem mais são ignorados. */
@@ -607,7 +609,10 @@ export function iniciarWhatsApp(aoChegar) {
   async function conectar() {
     const { state, saveCreds } = await useMultiFileAuthState(SESSAO);
     let version;
-    try { ({ version } = await fetchLatestBaileysVersion()); } catch {}
+    // versão do próprio WhatsApp Web (a lista da Baileys fica velha e o WhatsApp recusa com 405); a da Baileys só se falhar
+    try { const r = await fetchLatestWaWebVersion(); if (r?.isLatest !== false && r?.version) version = r.version; } catch {}
+    if (!version) { try { ({ version } = await fetchLatestBaileysVersion()); } catch {} }
+    log(`WhatsApp: conectando com a versão ${version ? version.join('.') : 'padrão da Baileys'}`);
     const sock = makeWASocket({
       ...(version ? { version } : {}),
       auth: state,

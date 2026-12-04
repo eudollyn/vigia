@@ -1,5 +1,5 @@
 // Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
-// "Perguntar ao histórico": "o que a Ana falou sobre o carro?", "qual era o valor que o Bruno passou?".
+// "Perguntar ao histórico": "o que o Ana falou sobre o carro?", "qual era o valor que o Bruno passou?".
 // Procura nas mensagens dos últimos 7 dias (dados/historico.jsonl: WhatsApp e e-mail que chegaram), filtra pela
 // pessoa ou grupo citado na pergunta e pede ao Gemini uma resposta curta, para ser falada.
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const semEmoji = (s) => String(s || '').replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').replace(/\s+/g, ' ').trim();
 
-function lerHistorico() {
+export function lerHistorico() {
   let linhas = [];
   try {
     const fd = fs.openSync(HIST, 'r'); const tam = fs.fstatSync(fd).size; const ler = Math.min(tam, 4_000_000);
@@ -31,7 +31,7 @@ function lerHistorico() {
 
 // Quem foi citado na pergunta? Compara as palavras da pergunta com os nomes (remetentes e grupos) do histórico.
 // "aninha" acha "Ana"; "grupo da AMS" acha o grupo.
-function citados(pergunta, itens) {
+export function citados(pergunta, itens) {
   const palavras = norm(aplicarApelidos(pergunta)).split(' ').filter((w) => w.length >= 3); // "amorzinho" → Ana
   const nomes = new Set();
   for (const x of itens) { if (x.de) nomes.add(semEmoji(x.de)); if (x.grupo) nomes.add(semEmoji(x.grupo)); }
@@ -45,7 +45,7 @@ function citados(pergunta, itens) {
   return achados;
 }
 
-function linha(x) {
+export function linha(x) {
   const d = new Date(x.quando);
   const quando = `${d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
   const onde = x.canal === 'email' ? `e-mail de ${semEmoji(x.de)}${x.assunto ? ` (assunto: ${x.assunto})` : ''}` : x.grupo ? `grupo ${semEmoji(x.grupo)}` : `WhatsApp de ${semEmoji(x.de)}`;

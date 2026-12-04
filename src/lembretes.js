@@ -81,7 +81,7 @@ const HORA_PALAVRA = { uma: 1, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, s
   treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20,
   'vinte e uma': 21, 'vinte e duas': 22, 'vinte e tres': 23 };
 const MIN_PALAVRA = { meia: 30, quinze: 15, trinta: 30, 'quarenta e cinco': 45, dez: 10, vinte: 20, cinco: 5, cinquenta: 50, quarenta: 40 };
-function absoluto(fala) {
+function absoluto(fala, { repete = false } = {}) {
   const s = fala.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[-–]/g, ' ');
   const base = new Date();
   let dias = /\bdepois de amanha\b/.test(s) ? 2 : /\bamanha\b/.test(s) ? 1 : 0;
@@ -102,7 +102,8 @@ function absoluto(fala) {
   const periodo = /\bda (tarde|noite)\b/.test(s) ? 'pm' : /\bda (manha|madrugada)\b/.test(s) ? 'am' : '';
   if (periodo === 'pm' && h < 12) h += 12;
   const d = new Date(base); d.setDate(d.getDate() + dias); d.setHours(h, m, 0, 0);
-  if (!periodo && h >= 1 && h <= 11 && x) {
+  // lembrete que repete ("todo dia às 7"): o horário vale como dito (não vira "da tarde" por já ter passado hoje)
+  if (!periodo && h >= 1 && h <= 11 && x && !repete) {
     // "às três" sem manhã/tarde: até 7 é sempre da tarde; senão, se já passou hoje, usa o mesmo horário da tarde
     if (h <= 7) d.setHours(h + 12);
     else if (dias === 0 && d <= base) d.setHours(h + 12);
@@ -119,19 +120,88 @@ function absoluto(fala) {
   return { quando: d.getTime(), texto: t.replace(/[.!?]+$/, '').trim() };
 }
 
+// ---------- repetição: "todo dia às 8", "toda segunda às 9", "todo dia útil às 7", "toda semana" ----------
+const DIAS_SEMANA = { domingo: 0, segunda: 1, terca: 2, quarta: 3, quinta: 4, sexta: 5, sabado: 6 };
+const NOME_DIA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+export function lerRepeticao(fala) {
+  const s = fala.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  let m;
+  if ((m = /\b(todos? os dias? uteis|todo dia util|em dias? uteis|de segunda a sexta)\b/.exec(s))) return { repetir: 'uteis', pedaco: m[0] };
+  if ((m = /\b(toda|todas as|todo|todos os|nas|aos)\s+(segunda|terca|quarta|quinta|sexta|sabado|domingo)s?(-feiras?| feiras?)?\b/.exec(s)) && /^(toda|todas|todo|todos)/.test(m[1])) return { repetir: `semana:${DIAS_SEMANA[m[2]]}`, pedaco: m[0] };
+  if ((m = /\b(todo dia|todos os dias|diariamente|todo santo dia)\b/.exec(s))) return { repetir: 'diario', pedaco: m[0] };
+  if ((m = /\b(toda semana|semanalmente)\b/.exec(s))) return { repetir: 'semana', pedaco: m[0] };
+  if ((m = /\b(todo mes|mensalmente)\b/.exec(s))) return { repetir: 'mensal', pedaco: m[0] };
+  return null;
+}
+/** próxima vez de um lembrete que repete (depois de "depois") */
+export function proximaVez(l, depois = Date.now()) {
+  const d = new Date(l.quando);
+  const passo = () => {
+    if (l.repetir === 'diario') d.setDate(d.getDate() + 1);
+    else if (/^semana/.test(l.repetir)) d.setDate(d.getDate() + 7);
+    else if (l.repetir === 'mensal') d.setMonth(d.getMonth() + 1);
+    else if (l.repetir === 'uteis') { do d.setDate(d.getDate() + 1); while (d.getDay() === 0 || d.getDay() === 6); }
+  };
+  do passo(); while (d.getTime() <= depois);
+  return d.getTime();
+}
+export const falarRepeticao = (r) => (r === 'diario' ? 'todo dia' : r === 'uteis' ? 'todo dia útil' : r === 'mensal' ? 'todo mês' : /^semana:/.test(r) ? `toda ${NOME_DIA[Number(r.split(':')[1])]}` : r === 'semana' ? 'toda semana' : '');
+
 /** ajustarTexto(texto) → texto final (usado no "me lembra disso": troca o "disso" pela mensagem). */
 export async function criarLembrete(fala, ajustarTexto) {
-  let r = relativo(fala) || absoluto(fala);
+  const rep = lerRepeticao(fala);
+  if (rep) {
+    // tira o "toda segunda" da frase para o horário e o assunto saírem limpos
+    const sem = fala.normalize('NFC');
+    const i = sem.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().indexOf(rep.pedaco);
+    if (i >= 0) fala = (sem.slice(0, i) + ' ' + sem.slice(i + rep.pedaco.length)).replace(/\s+/g, ' ').trim();
+  }
+  let r = relativo(fala) || absoluto(fala, { repete: Boolean(rep) });
+  if (!r && rep) { const d = new Date(); d.setHours(9, 0, 0, 0); if (d <= new Date()) d.setDate(d.getDate() + 1); r = { quando: d.getTime(), texto: '' }; } // "todo dia" sem hora: 9h
+  if (r && rep && /^semana:/.test(rep.repetir)) {
+    // "toda segunda às 8": leva para a próxima segunda nesse horário
+    const alvo = Number(rep.repetir.split(':')[1]); const d = new Date(r.quando);
+    while (d.getDay() !== alvo || d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+    r.quando = d.getTime();
+  }
+  if (r && rep?.repetir === 'uteis') { const d = new Date(r.quando); while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1); r.quando = d.getTime(); }
+  if (r && rep?.repetir === 'semana') rep.repetir = `semana:${new Date(r.quando).getDay()}`;
+  if (r && rep) r.repetir = rep.repetir;
   if (r && !r.texto) r.texto = 'lembrete'; // sem assunto: "Senhor João, lembrete."
   if (!r) r = await interpretar(fala); // frase muito diferente: tenta a IA
   if (!r) return { ok: false, motivo: 'sem-hora' }; // nem o código nem a IA acharam um horário
   if (!r.quando) return { ok: false, motivo: 'sem-hora' };
   if (r.quando < Date.now() - 60_000) return { ok: false, motivo: 'passado' };
   if (ajustarTexto) r.texto = ajustarTexto(r.texto === 'lembrete' ? '' : r.texto || '');
-  const lembrete = { id: Date.now().toString(36), quando: r.quando, texto: r.texto || 'lembrete', feito: false };
+  const lembrete = { id: Date.now().toString(36), quando: r.quando, texto: r.texto || 'lembrete', feito: false, ...(r.repetir ? { repetir: r.repetir } : {}) };
   lista.push(lembrete); salvar();
   log(`lembrete criado para ${new Date(r.quando).toLocaleString('pt-BR')}: ${lembrete.texto}`);
   return { ok: true, lembrete };
+}
+
+// ---------- listar, apagar, adiar ----------
+let ultimoDisparado = null;
+export const pendentesLembretes = () => lista.filter((l) => !l.feito).sort((a, b) => a.quando - b.quando);
+/** "apaga o lembrete do cliente" / "apaga todos os lembretes" → quantos apagou */
+export function apagarLembretes(trecho) {
+  const s = String(trecho || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const antes = lista.filter((l) => !l.feito).length;
+  if (/\btodos\b/.test(s)) lista = lista.filter((l) => l.feito);
+  else {
+    const palavras = s.replace(/\b(apaga|apague|apagar|cancela|cancele|cancelar|remove|remova|tira|exclui|o|a|os|as|do|da|de|lembretes?|meu|meus|que|esse|aquele|para|pra)\b/g, ' ').split(/\s+/).filter((w) => w.length >= 3);
+    if (!palavras.length) return 0;
+    lista = lista.filter((l) => l.feito || !palavras.some((w) => l.texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().includes(w)));
+  }
+  salvar();
+  return antes - lista.filter((l) => !l.feito).length;
+}
+/** "me lembra de novo em 10 minutos" / "adia 15 minutos": o último lembrete que tocou volta daqui a ms */
+export function adiarUltimo(ms) {
+  if (!ultimoDisparado || Date.now() - ultimoDisparado.quando > 3 * 3600_000) return null;
+  const l = { id: Date.now().toString(36), quando: Date.now() + ms, texto: ultimoDisparado.texto, feito: false };
+  lista.push(l); salvar();
+  log(`lembrete adiado para ${new Date(l.quando).toLocaleString('pt-BR')}: ${l.texto}`);
+  return l;
 }
 
 /** Confere a cada 15 s; ao ligar, lembretes que venceram nas últimas 12 h tocam como "atrasados". */
@@ -141,9 +211,11 @@ export function iniciarLembretes(disparar) {
     let mudou = false;
     for (const l of lista) {
       if (l.feito || l.quando > agora) continue;
-      l.feito = true; mudou = true;
+      mudou = true;
       const atraso = agora - l.quando;
-      if (atraso < 12 * 3600_000) disparar(l, atraso > 5 * 60_000);
+      if (atraso < 12 * 3600_000) { disparar(l, atraso > 5 * 60_000); ultimoDisparado = { ...l }; }
+      if (l.repetir) l.quando = proximaVez(l, agora); // repete: agenda a próxima
+      else l.feito = true;
     }
     if (mudou) { lista = lista.filter((l) => !l.feito || Date.now() - l.quando < 7 * 86_400_000); salvar(); }
   };

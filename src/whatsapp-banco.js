@@ -82,12 +82,12 @@ function localSP(a, mes, d, h, mi, s) {
 }
 
 // ---------- telefone em qualquer formato ----------
-/** "+55 (31) 3050-6761", "31 3050 6761", "5531..." → lista de números possíveis (só dígitos, com país) */
+/** "+55 (31) 3000-0000", "31 3050 6761", "5531..." → lista de números possíveis (só dígitos, com país) */
 export function variantesTelefone(texto) {
   let d = String(texto || '').replace(/\D/g, '');
   if (!d) return [];
   if (d.startsWith('00')) d = d.slice(2);
-  else if (d.startsWith('0') && (d.length === 11 || d.length === 12)) d = d.slice(1); // 031 3050-6761
+  else if (d.startsWith('0') && (d.length === 11 || d.length === 12)) d = d.slice(1); // 031 3000-0000
   if (d.length === 10 || d.length === 11) d = '55' + d;
   if (d.length < 10 || d.length > 15) return [];
   const r = new Set([d]);

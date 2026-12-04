@@ -24,6 +24,8 @@ const dominioProprio = (config.email.usuario.split('@')[1] || '').toLowerCase();
 const mesmoDominio = (end) => Boolean(dominioProprio && String(end || '').toLowerCase().endsWith('@' + dominioProprio));
 
 async function aoChegar(msg) {
+  // gatilho Vigia → Dot (só respostas de cotação da AMS, só com o Dot assinado): à parte, não atrasa nem muda o aviso
+  if (config.gpt) import('./eventos-cotacao.js').then((m) => m.cotacaoRecebida(msg)).catch((e) => log(`Dot: gatilho falhou (${e.message})`));
   // Regra: só os nomes de BAIXA_PRIORIDADE (ex.: grupo de promoções) ficam em baixa; todo o resto avisa e fala.
   const nome = `${msg.grupo || ''} ${msg.de || ''} ${msg.endereco || ''}`.toLowerCase();
   const ehBaixa = config.baixaPrioridade.some((b) => nome.includes(b));
@@ -64,17 +66,26 @@ function falaLiteral(msg) {
 
 // Vigia · github.com/eudollyn/vigia · AGPL-3.0 · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 log('Vigia iniciado.');
+// anota quando o Vigia inteiro fica parado (>5 s) e tira uma foto do PC se passar de 10 s (dados/travamentos.log)
+import('./travamentos.js').then((m) => m.iniciarVigiaDeTravamentos({ pasta: DADOS, log })).catch((e) => log(`travamentos: não ligou (${e.message})`));
 console.log('Vigia · software livre (AGPL-3.0) · https://github.com/eudollyn/vigia');
 const ligados = [];
 if (config.whatsapp) { iniciarWhatsApp(aoChegar); ligados.push('WhatsApp'); }
 if (emailAtivo()) { iniciarEmail(aoChegar); ligados.push('e-mail'); }
 else log('E-mail desligado: preencha EMAIL_USUARIO e EMAIL_SENHA no .env para ativar.');
 iniciarResumoBaixa();
-// conector do ChatGPT (MCP): o GPT envia pelo WhatsApp/e-mail, com anexos da pasta arquivos-para-o-gpt
+// conector do ChatGPT (MCP): o GPT manda cotação pelo WhatsApp/e-mail com a ficha técnica
 if (config.gpt) import('./conector-gpt.js').then((m) => m.iniciarConectorGPT()).catch((e) => log(`ChatGPT: conector falhou (${e.message})`));
-// atalho de teclado (padrão PageDown): corta a fala no PC e na página do notebook, como o "cancela"
+// atalho de teclado (padrão Page Down): corta a fala no PC e na página do notebook, como o "cancela"
 if (config.voz) import('./atalho.js').then(({ iniciarAtalho }) => iniciarAtalho(config.atalhoCancelar,
   () => import('./comandos.js').then((c) => c.cancelar({ silencioso: true })), log)).catch((e) => log(`atalho: ${e.message}`));
+// atalho de conversar (padrão Page Up): abre o microfone para falar com o assistente
+if (config.voz) import('./atalho.js').then(({ iniciarAtalho }) => iniciarAtalho(config.atalhoConversar,
+  () => import('./comandos.js').then((c) => c.conversarPorAtalho()), log, 'conversar com o assistente')).catch((e) => log(`atalho conversar: ${e.message}`));
+// memória (MEMORIA_PASTA ou dados/memoria): carrega já os nomes ensinados ("quando eu falar Gisela é Gisele") para todos os comandos
+import('./memoria.js').catch((e) => log(`memória: ${e.message}`));
+// aprendizado da noite (23h): guarda os fatos duradouros das conversas do dia
+import('./aprender-noite.js').then((m) => m.iniciarAprendizado(log)).catch((e) => log(`aprendizado: ${e.message}`));
 if (config.saidaVoz !== 'pc') {
   const af = await import('./alto-falante.js');
   (await import('./comandos.js')).iniciarComandos(af);

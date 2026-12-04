@@ -68,7 +68,12 @@ export const config = {
   saidaVoz: (e.SAIDA_VOZ || 'notebook').trim().toLowerCase(),
   altoFalantePorta: num(e.ALTO_FALANTE_PORTA, 8765),
   // Atalho de teclado global que corta a fala na hora (igual a dizer "cancela"). 0 = desligado.
-  atalhoCancelar: (e.ATALHO_CANCELAR ?? 'PageDown').trim(),
+  // vazio = padrão; para desligar, use 0
+  atalhoCancelar: (e.ATALHO_CANCELAR || 'PageDown').trim(),
+  // Atalho global para conversar com o assistente (abre o microfone). 0 = desligado.
+  atalhoConversar: (e.ATALHO_CONVERSAR || 'PageUp').trim(),
+  // Limite de envios por hora pelo ChatGPT (WhatsApp + e-mail juntos)
+  limiteEnviosHora: num(e.LIMITE_ENVIOS_HORA, 30),
   saudacaoNome: (e.SAUDACAO_NOME ?? '').trim(), // ex.: "Sr. João" → "Bom dia, Sr. João!"
   // Como a voz deve FALAR certas palavras (a tela não muda). Formato: Thalyta=Talíta;Outro=Jeito de falar
   // Apelidos: o que o reconhecimento de voz entende no lugar de um nome → o nome do contato (ex.: amorzinho=Ana).
