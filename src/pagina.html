@@ -723,12 +723,14 @@ function pausar(){ pausa++; try{ rec && rec.abort(); }catch(e){} }
 let avisarFimRec = [];
 function aguardarComandosPararem(){ return recAtivo ? new Promise(ok => { avisarFimRec.push(ok); setTimeout(ok, 1000); }) : Promise.resolve(); }
 function retomar(){ pausa=Math.max(0,pausa-1); if(!pausa) setTimeout(ligarRec,300); }
-function ligarRec(){ if(!rec||pausa||recAtivo||musica) return; try{ rec.start(); recAtivo=true; }catch(e){ setTimeout(ligarRec, 400); } } // ocupado (a escuta do "cancelar" ainda fechando)? tenta de novo
+function ligarRec(){ if(!rec||pausa||recAtivo) return; try{ rec.start(); recAtivo=true; }catch(e){ setTimeout(ligarRec, 400); } } // ocupado (a escuta do "cancelar" ainda fechando)? tenta de novo
 function aplicarMusica(){
   const b=$('bMusica'); b.classList.toggle('on', musica); b.firstChild.textContent = musica ? '🎵 Modo música: ligado' : '🎵 Modo música';
   if (!rec) return;
-  if (musica){ try{ rec.abort(); }catch(e){} chip('cCmd','musica','Comandos pausados (música)'); }
-  else { chip('cCmd','ok','Comandos'); ligarRec(); }
+  // com música a escuta continua, mas só para "Vigia, próxima/volta/pausa/continua" e "cancelar" (ver onresult)
+  if (musica) chip('cCmd','musica','Só comandos de música');
+  else chip('cCmd','ok','Comandos');
+  ligarRec();
 }
 function setMusica(v){ musica=v; try{ localStorage.setItem('vigia-musica', v?'1':'0'); }catch(e){} aplicarMusica(); if (typeof loopPlayer==='function') loopPlayer();
   estado(v ? 'Modo música ligado: comandos de voz pausados' : 'Modo música desligado: ouvindo comandos de novo','cmd');
@@ -744,6 +746,10 @@ function iniciarComandos(){
     const chamou = /^\W*(ei\W+|oi\W+|o\W+)?vigia\b/.test(s); if(chamou) s=s.replace(/^\W*(ei\W+|oi\W+|o\W+)?vigia\W*/,'');
     // "até amanhã" e "cancela" só valem como frase curta (até 4 palavras), nunca no meio de uma conversa
     const curta = s.split(/\s+/).filter(Boolean).length <= 4;
+    // modo música: "Vigia, próxima", "próxima música", "volta a música", "pausa a música", "continua a música"
+    // sem "Vigia" a frase precisa ter "música/faixa" (letra cantada com "volta" ou "para" não troca a faixa)
+    // a letra da música passa pelo microfone: no modo música só valem os comandos de música e o "cancelar"
+    if(musica){ const mc=comandoMusicaVoz(s, chamou); if(mc) executarMusicaVoz(mc); else if(CANCELAR.test(s) && curta){ pararTudo(); fetch('/comando?k='+k+'&c=cancela&t='+encodeURIComponent(t),{method:'POST'}).catch(()=>{}); } continue; }
     // lembretes: "quais lembretes eu tenho?", "apaga/cancela o lembrete do cliente", "adia 10 minutos" (antes do "cancelar" geral)
     if(/^\W*(quais|que|meus|lista|liste|tenho)\b.{0,25}\blembretes?\b|^\W*(apaga|apague|apagar|cancela|cancele|cancelar|remove|remova|exclui|tira)\w*\b.{0,30}\blembretes?\b|^\W*(adia|adie|adiar|soneca)\b.{0,10}\d|^\W*(me\s+)?lembra\s+(de novo|outra vez|novamente)\b/.test(s)) c='lembrete';
     // escolher a sugestão de resposta: "manda a segunda", "responde com a primeira", "a terceira"
@@ -943,6 +949,37 @@ document.querySelectorAll('#player .bt').forEach(b => b.addEventListener('click'
   if (b.dataset.c === 'tocar-pausar') $('pPP').textContent = $('pPP').textContent === '⏸' ? '▶' : '⏸'; // resposta na hora; o estado real chega em seguida
   setTimeout(atualizarPlayer, 1200); setTimeout(atualizarPlayer, 2500);
 }));
+// comandos de voz do modo música (s = frase sem acento, minúscula, já sem o "Vigia")
+// (mesmas frases do atalho Page Up, em musica.js)
+const MUS_INI='^\\W*(pode\\s+)?((a|o)\\s+)?((musica|faixa|cancao)\\s+)?';
+const MUS_FIM='(\\s+(pra|para|a|o|de|essa|esta|ai|logo|uma|musica|faixa|cancao|som|proxima|anterior|de novo|por favor|vigia))*\\W*$';
+const MUS_PROX=new RegExp(MUS_INI+'(passa|passar|pula|pular|avanca|avancar|troca|trocar|muda|mudar|proxima|seguinte|next)\\b'+MUS_FIM);
+const MUS_ANT=new RegExp(MUS_INI+'(volta|voltar|volte|anterior|retorna|retornar)\\b'+MUS_FIM);
+const MUS_PAUSA=new RegExp(MUS_INI+'(pausa|pause|pausar|para|parar)\\b'+MUS_FIM);
+const MUS_TOCA=new RegExp(MUS_INI+'(continua|continuar|despausa|despausar|toca|tocar|solta|soltar|play)\\b'+MUS_FIM);
+function comandoMusicaVoz(s, chamou){
+  if(!chamou && !/\b(musica|faixa|cancao)\b/.test(s)) return null;
+  if(MUS_PROX.test(s)) return 'proxima';
+  if(MUS_ANT.test(s)) return 'anterior';
+  if(MUS_PAUSA.test(s)) return 'pausar';
+  if(MUS_TOCA.test(s)) return 'tocar';
+  return null;
+}
+function executarMusicaVoz(mc){
+  const tocando=$('pPP').textContent==='⏸';
+  const env=c=>fetch('/musica/comando?k='+k+'&c='+c,{method:'POST'}).catch(()=>{});
+  if(mc==='proxima'){ env('proxima'); estado('⏭ Próxima música','cmd'); }
+  else if(mc==='anterior'){
+    // no Spotify, "anterior" com a faixa já andando só volta ao começo dela: aí manda duas vezes
+    const a=letraAmostra, pos=a ? a.pos+(a.tocando?(performance.now()-a.at)/1000*a.rate:0) : 0;
+    env('anterior'); if(pos>3) setTimeout(()=>env('anterior'),700);
+    estado('⏮ Música anterior','cmd');
+  }
+  else if(mc==='pausar'){ if(tocando) env('tocar-pausar'); estado('⏸ Música pausada','cmd'); }
+  else if(mc==='tocar'){ if(!tocando) env('tocar-pausar'); estado('▶ Tocando','cmd'); }
+  setTimeout(()=>{ if(anima.modo==='cmd') estado('Esperando mensagens…'); },3000);
+  setTimeout(atualizarPlayer,1200); setTimeout(atualizarPlayer,2500);
+}
 function loopPlayer(){ clearTimeout(timerPlayer); atualizarPlayer().finally(() => { timerPlayer = setTimeout(loopPlayer, musica ? 1000 : 5000); }); }
 loopPlayer();
 </script>

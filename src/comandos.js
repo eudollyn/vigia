@@ -593,6 +593,10 @@ export async function conversarPorAtalho() {
         : /^\W*(envia|envie|enviar|manda|mande|mandar)\b.*\bmensage/.test(q) ? 'enviar'
         : /^\W*(me\s+)?(lembra|lembre|lembrar|lembrete)\b|^\W*(quais|apaga|cancela)\b.{0,25}\blembretes?\b/.test(q) ? 'lembrete'
         : /^\W*(cobra|cobre|cobrar)\b.{0,40}\b(evento|cota\w*|3\d{5})\b/.test(q) ? 'cobrar' : null;
+      // modo música no notebook: "próxima", "volta a música", "pausa", "continua"
+      const mus = await import('./musica.js');
+      const mc = mus.estadoMusica().ativo ? mus.comandoMusicaFalado(q) : null;
+      if (mc) { log(`voz: atalho → música ${mc} ("${frase}")`); mus.executarMusicaFalada(mc); break; }
       if (cmd) { log(`voz: atalho → comando ${cmd} ("${frase}")`); (await import('./alto-falante.js')).dispararComando(cmd, frase); break; }
       const r = await conversar(frase, { log });
       log(`voz: assistente (atalho) "${frase}" (${r.via}) → ${r.resposta}`);

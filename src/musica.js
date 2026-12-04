@@ -58,6 +58,27 @@ export function comandoMusica(c) {
   return true;
 }
 
+// Pelo atalho (Page Up) a frase já é um pedido ao Vigia: aceita "próxima", "volta", "pausa", "continua" (com ou sem "música").
+// Mesmas frases do modo música da página. q = minúscula, sem acento, sem o "Vigia".
+const INICIO = '^\\W*(pode\\s+)?((a|o)\\s+)?((musica|faixa|cancao)\\s+)?';
+const RESTO = '(\\s+(pra|para|a|o|de|essa|esta|ai|logo|uma|musica|faixa|cancao|som|proxima|anterior|de novo|por favor|vigia))*\\W*$';
+const FALAS = [
+  ['proxima', new RegExp(INICIO + '(passa|passar|pula|pular|avanca|avancar|troca|trocar|muda|mudar|proxima|seguinte|next)\\b' + RESTO)],
+  ['anterior', new RegExp(INICIO + '(volta|voltar|volte|anterior|retorna|retornar)\\b' + RESTO)],
+  ['pausar', new RegExp(INICIO + '(pausa|pause|pausar|para|parar)\\b' + RESTO)],
+  ['tocar', new RegExp(INICIO + '(continua|continuar|despausa|despausar|toca|tocar|solta|soltar|play)\\b' + RESTO)],
+];
+export function comandoMusicaFalado(q) {
+  return FALAS.find(([, re]) => re.test(String(q || '')))?.[0] || null;
+}
+export function executarMusicaFalada(mc) {
+  const m = estadoMusica();
+  if (mc === 'proxima') comandoMusica('proxima');
+  else if (mc === 'anterior') { comandoMusica('anterior'); if ((m.posicao || 0) > 3) setTimeout(() => comandoMusica('anterior'), 1500); }
+  else if (mc === 'pausar' && m.tocando) comandoMusica('tocar-pausar');
+  else if (mc === 'tocar' && !m.tocando) comandoMusica('tocar-pausar');
+}
+
 /** Rotas /musica/... (já com a chave conferida). Devolve true se tratou. */
 export function tratarMusica(req, res, url) {
   if (!url.pathname.startsWith('/musica') && url.pathname !== '/notebook/musica.zip') return false;

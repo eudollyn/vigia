@@ -40,7 +40,7 @@ Você responde **falando**, e nada sai sem a sua confirmação.
 | ☀️ | **Bom dia** | Saudação, data, previsão do tempo e quem ficou sem resposta no WhatsApp. |
 | 🌙 | **"Até amanhã"** | Desliga o PC em 15 s (diga "cancela" para desfazer). |
 | 💻 | **Página do Vigia** | Abre sozinha no navegador do PC: fala, ouve os comandos e mostra os avisos. Quer usar de outro aparelho (notebook, tablet)? Também dá. |
-| 🎵 | **Modo música** | Pausa os comandos contínuos, aumenta a voz e adapta o microfone ao som da música. |
+| 🎵 | **Modo música** | Aceita só comandos de música ("Vigia, próxima", "volta a música", "pausa a música", "continua") e o "cancelar", aumenta a voz e adapta o microfone ao som da música. As letras sincronizadas vêm do LRCLIB e aceitam títulos com "Ao Vivo", "Remaster" ou "feat.". |
 | 🔒 | **Contatos privados** | Para quem você escolher, ele diz só "Mensagem de Fulano", sem ler o conteúdo. |
 | 💬 | **Dá recados** | *"Fala pra Ana responder logo"* → manda *"Responde logo."*; *"avisa o Bruno que eu vou atrasar"* → *"Vou atrasar."* (confirma antes). |
 | ✏️ | **Edita antes de enviar** | Na confirmação: *"troca sete por oito"*, *"apaga a última frase"*, *"acrescenta beijos"*, *"dita de novo"*. Ou corrige digitando na caixa que aparece na página. |

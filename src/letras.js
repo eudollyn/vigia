@@ -42,6 +42,35 @@ export function escolherFaixa(records, m) {
   const proximas = d && m.album ? records.filter(r => r.syncedLyrics && norm(r.trackName || r.name) === norm(m.titulo) && norm(r.artistName) === norm(m.artista) && norm(r.albumName) === norm(m.album) && Number.isFinite(r.duration) && Math.abs(r.duration-d) <= 8).sort((a,b)=>Math.abs(a.duration-d)-Math.abs(b.duration-d)) : [];
   return proximas[0] || exact[0] || null;
 }
+// Spotify e outros apps mandam "Musica - Ao Vivo", "Musica (feat. X)", "A, B" ou "A & B";
+// o LRCLIB costuma guardar so "Musica" e outro jeito de juntar os artistas.
+const VERSAO = /\b(ao vivo|live|remaster(ed)?|remasterizad[ao]|versao|version|acustic[ao]|acoustic|feat|ft|part|participacao|radio edit|edit|mix|remix|deluxe|bonus|mono|stereo|playback|studio|estudio|\d{4})\b/;
+export function tituloLimpo(t) {
+  let s = String(t ?? '');
+  s = s.replace(/\s*[\(\[]([^\)\]]*)[\)\]]/g, (x, d) => VERSAO.test(norm(d)) ? '' : x);
+  s = s.replace(/\s+[-–—]\s+(.*)$/, (x, d) => VERSAO.test(norm(d)) ? '' : x);
+  return norm(s);
+}
+export function artistasDe(a) {
+  return String(a ?? '').split(/\s*(?:,|&|\/|;|\+|\bfeat\.?|\bft\.?|\bpart\.?|\bwith\b|\bx\b|\bvs\.?|\be\b|\band\b)\s*/i).map(norm).filter(Boolean);
+}
+function mesmoArtista(a, b) {
+  const x = artistasDe(a), y = artistasDe(b);
+  return x.some(p => y.includes(p)) || norm(a) === norm(b);
+}
+export function escolherFlexivel(records, m) {
+  if (!Array.isArray(records) || !m.titulo || !m.artista) return null;
+  const d = duration(m.duracao), alvo = tituloLimpo(m.titulo);
+  const ok = records.filter(r => r.syncedLyrics && tituloLimpo(r.trackName || r.name) === alvo && mesmoArtista(m.artista, r.artistName));
+  if (!ok.length) return null;
+  const dif = r => d && Number.isFinite(r.duration) ? Math.abs(r.duration - d) : 0;
+  const ehAoVivo = x => /ao vivo|live/.test(norm(x));
+  const vivo = ehAoVivo(m.titulo) || ehAoVivo(m.album);
+  const score = r => -dif(r) + (m.album && norm(r.albumName) === norm(m.album) ? 6 : 0) + (ehAoVivo(r.trackName) || ehAoVivo(r.albumName) ? (vivo ? 4 : -4) : 0);
+  ok.sort((a, b) => score(b) - score(a));
+  // Diferenca grande de duracao quase sempre e outra gravacao: a letra sairia fora do tempo.
+  return d && dif(ok[0]) > 15 ? null : ok[0];
+}
 async function pedir(endpoint, query) {
   if (Date.now() < bloqueadoAte) throw new Error('limite');
   const res = await fetch('https://lrclib.net/api/' + endpoint + '?' + new URLSearchParams(query), {
@@ -71,6 +100,25 @@ async function buscar(m) {
     const found = await pedir('search', query);
     const alternative = escolherFaixa(found, m);
     if (alternative?.syncedLyrics || !match) match = alternative;
+    if (!match?.syncedLyrics && !match?.instrumental) {
+      // Busca mais solta: titulo sem "Ao Vivo/Remaster/feat." e so o primeiro artista.
+      const limpo = String(m.titulo).replace(/\s*[\(\[][^\)\]]*[\)\]]/g, '').replace(/\s+[-–—]\s+.*$/, '').trim() || m.titulo;
+      const primeiro = String(m.artista).split(/\s*(?:,|&|\/|;|\bfeat\.?|\bft\.?|\bx\b|\be\b)\s*/i)[0] || m.artista;
+      const vistos = [...(found || [])];
+      const flex = escolherFlexivel(vistos, m);
+      if (flex) match = flex;
+      else {
+        await sleep(350);
+        const mais = await pedir('search', { track_name: limpo, artist_name: primeiro });
+        vistos.push(...(mais || []));
+        match = escolherFlexivel(vistos, m) || match;
+        if (!match?.syncedLyrics) {
+          await sleep(350);
+          const livre = await pedir('search', { q: limpo + ' ' + primeiro });
+          match = escolherFlexivel([...vistos, ...(livre || [])], m) || match;
+        }
+      }
+    }
   }
   if (!match) return { estado: 'sem-letra' };
   if (match.instrumental) return { estado:'instrumental' };

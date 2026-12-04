@@ -175,11 +175,13 @@ export function falar(texto, depois) {
 /** Roda fn na vez dela na fila de voz (nada fala por cima). */
 export function naFila(fn) {
   const g = geracao;
-  filaVoz = filaVoz.then(() => execucao.run(g, async () => {
+  // devolve o resultado de fn (ex.: o que a pessoa falou depois do "Pode falar."); a fila em si nunca rejeita
+  const vez = filaVoz.then(() => execucao.run(g, async () => {
     if (g !== geracao) return; // cancelado enquanto esperava a vez
-    try { await fn(); } catch (e) { if (!e.cancelado) log(`fila de voz: ${e.message}`); }
+    try { return await fn(); } catch (e) { if (!e.cancelado) log(`fila de voz: ${e.message}`); }
   }));
-  return filaVoz;
+  filaVoz = vez.then(() => {}, () => {});
+  return vez;
 }
 
 let enviarWhatsApp = null;
