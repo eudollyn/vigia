@@ -153,6 +153,8 @@ A página tem céu animado, uma esfera que reage à voz, cartões com os último
 
 ## 🗣️ Comandos de voz
 
+> Comece com **"Vigia, …"** (ou aperte **Page Up**): assim conversa de fundo não vira comando. Sem "Vigia" valem só os curtos e seguros: "cancelar", "leia", "repete", "responda" (frase curta, logo depois de um aviso), "até amanhã" e "manda a segunda".
+
 | Diga | O que acontece |
 |---|---|
 | **"Responda"** | Responde a última mensagem do WhatsApp (dos últimos 15 min). |

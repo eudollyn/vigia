@@ -158,7 +158,13 @@ export function iniciarAltoFalante() {
     let m = /^\/audio\/([a-f0-9]+)$/.exec(url.pathname);
     if (m && audios.has(m[1])) { res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' }); fs.createReadStream(audios.get(m[1])).pipe(res); return; }
     m = /^\/tocado\/([a-f0-9]+)$/.exec(url.pathname);
-    if (m && req.method === 'POST') { esperando.get(m[1])?.(true); res.writeHead(204).end(); return; }
+    if (m && req.method === 'POST') {
+      // a página não conseguiu tocar (som bloqueado pelo navegador etc.): fala no PC para o aviso não se perder
+      const erro = url.searchParams.get('erro');
+      if (erro) log(`voz: a página do notebook não tocou o áudio (${erro.slice(0, 60)}); falando no PC`);
+      esperando.get(m[1])?.(!erro);
+      res.writeHead(204).end(); return;
+    }
     // rascunho editado na página: { acao: 'enviar', texto } | { acao: 'cancelar' } | { acao: 'editando' }
     m = /^\/rascunho\/([a-f0-9]+)$/.exec(url.pathname);
     if (m && req.method === 'POST') {

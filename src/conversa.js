@@ -144,7 +144,10 @@ export async function aposAviso(item, { dizer, enviar }) {
     // outro comando dito logo depois do aviso ("Vigia, manda mensagem pro Daniel", "me lembra…", uma pergunta):
     // antes era descartado; agora segue para o comando certo
     const q = p.replace(/^\W*(ei\W+|oi\W+)?vigia\W*/, '');
-    const c = /^\W*(envia|envie|enviar|manda|mande|mandar)\b.{0,12}\baudio\b/.test(q) ? 'enviar-audio'
+    // só com "Vigia, …" (conversa de fundo depois do aviso virava comando)
+    const chamouVigia = /^\W*(ei\W+|oi\W+)?vigia\b/.test(p);
+    const c = !chamouVigia ? null
+      : /^\W*(envia|envie|enviar|manda|mande|mandar)\b.{0,12}\baudio\b/.test(q) ? 'enviar-audio'
       : /^\W*(envia|envie|enviar|manda|mande|mandar)\b.*\bmensage/.test(q) ? 'enviar'
       : /^\W*(me\s+)?(lembra|lembre|lembrar|lembrete)\b/.test(q) ? 'lembrete'
       : /^\W*(ei\W+|oi\W+)?vigia\b/.test(p) && q.split(/\s+/).length >= 2 ? 'assistente' : null; // pergunta só com "Vigia, …" (conversa de fundo não)
