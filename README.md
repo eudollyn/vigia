@@ -7,7 +7,8 @@
 ### Seu assistente de voz para WhatsApp e e-mail, rodando no seu próprio PC
 
 Ele lê cada mensagem assim que chega, resume com IA, avisa no Windows e **fala em voz alta**.<br>
-Você responde **falando**, e nada sai sem a sua confirmação.
+Você responde **falando**, e nada sai sem a sua confirmação.<br>
+**E ele se adapta à sua rotina:** liga só o que você usa e ganha comandos, avisos e automações para o seu trabalho.
 
 <br>
 
@@ -62,6 +63,35 @@ Você responde **falando**, e nada sai sem a sua confirmação.
 | ✍️ | **Pontua o que você dita** | "oi tudo bem chego às sete pode ser" vira *"Oi, tudo bem? Chego às sete, pode ser?"* antes de enviar. Também corrige "sem folhas" → *"100 folhas"* (cem/sem). |
 | 🪄 | **Assistente de configuração** | Uma página no navegador explica, testa e configura tudo. Nada de editar arquivo. |
 | 🗨️ | **Entende gírias** | Abreviações de chat (vc, blz, pfv, kkkk…) são lidas por extenso. |
+
+---
+
+## 🧩 Feito para se adaptar a você
+
+O Vigia nasceu para a rotina de uma pessoa (atender clientes no WhatsApp, acompanhar e-mails e cotações de fornecedores), mas **não serve só para isso**. Pense nele como uma base: um assistente que já ouve, fala, lê suas mensagens e conversa com IA, pronto para fazer o que **você** precisa.
+
+**Ligue só o que usa.** Cada recurso é opcional: quem não tem notebook ignora o "Ligar o PC", quem não usa ChatGPT ignora os conectores, quem só quer avisos de voz pode deixar o resto desligado. Tudo se ajusta no assistente de configuração ou em **⚙ Configurações**, sem programar.
+
+**Ensine o seu jeito.** Apelidos e pronúncia de nomes, quem é privado, quais grupos são baixa prioridade, horário de silêncio, cidade do tempo, voz, atalhos e a memória do assistente (*"Vigia, guarda que o Bruno é meu sócio"*).
+
+**Exemplos do que dá para montar em cima dele:**
+
+| Rotina | O que o Vigia pode fazer |
+|---|---|
+| 🏪 Loja ou atendimento | Avisar pedidos e clientes esperando resposta, ditar respostas, cobrar quem sumiu |
+| 🩺 Consultório ou estúdio | Ler confirmações de horário, lembrar retornos, responder agendamentos por voz |
+| 🔧 Oficina ou serviços | Avisar orçamento aprovado, mandar *"seu carro está pronto"* sem largar a ferramenta |
+| 🏠 Corretor | Analisar links de imóveis que chegam num grupo (já existe uma extensão de exemplo) |
+| 📦 Compras e cotações | Acompanhar fornecedores e cobrar quem não respondeu antes do prazo (o exemplo da etapa 10) |
+| 🎓 Estudo ou casa | Lembretes por voz, resumo dos áudios longos do grupo, música com letra e controle por voz |
+
+**Para quem quer ir além (programando, ou pedindo a uma IA de código como o Claude Code):**
+- **Novo comando de voz:** a frase entra em `src/rotas-voz.js` e a ação em `src/comandos.js`.
+- **Nova ferramenta para o ChatGPT:** em `src/conector-gpt.js` (envio) ou nas ferramentas de consulta.
+- **Novo aviso automático para um agente no ChatGPT:** os eventos ficam em `src/eventos-cotacao.js`; a cobrança diária (`src/cobranca-vale.js`) é um modelo de "avisar de manhã → você responde por voz → o agente age".
+- **Nova integração:** cada parte é um módulo pequeno em `src/` (WhatsApp, e-mail, voz, página, memória), com testes em `test/`.
+
+> 💡 As funções de cotação e de imóveis estão aqui como **exemplos reais** de adaptação. Se não forem para você, simplesmente não as ative.
 
 ---
 
@@ -146,7 +176,7 @@ Siga na ordem. Os passos 1 a 4 são o básico; do 5 em diante, ative só o que f
 2. Adicione no ChatGPT um **segundo** conector com o endereço de **consulta** (`…/mcp-leitura?chave=…`, em `LINK-DO-CHATGPT.txt`).
 3. Com o e-mail configurado no passo 1, o mesmo conector também consulta o e-mail (pastas, busca, leitura).
 
-**10. Cotações e cobrança automática (para quem usa um agente de cotações no ChatGPT)**
+**10. Cotações e cobrança automática (exemplo de adaptação; para quem usa um agente de cotações no ChatGPT)**
 1. Faça os passos 8 e 9. O agente assina os eventos do Vigia pelo conector de consulta (resposta de fornecedor chegou, cotação enviada, conferir prazos, cobrar).
 2. Sempre que o Vigia ganhar eventos novos, no ChatGPT vá no conector de consulta e clique em **Atualizar**, para o agente enxergar.
 3. Todo dia de manhã (ou assim que o PC liga), o Vigia pede ao agente os prazos das cotações e avisa por voz as que estão **sem resposta e perto de vencer** (`COBRANCA_DIAS_ANTES`, padrão 2 dias).
