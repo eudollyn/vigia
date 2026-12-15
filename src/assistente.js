@@ -248,7 +248,13 @@ async function viaGemini(sistema, historico, pergunta, modelo, pesquisar) {
   }
   return viaGemini1(sistema, historico, pergunta, modelo, false);
 }
-async function viaGemini1(sistema, historico, pergunta, modelo, pesquisar) {
+async function viaGemini1(sistema, historico, pergunta, modelo, pesquisar, { prazoMs = 8000 } = {}) {
+  const t0 = Date.now();
+  const txt = await viaGemini1Bruto(sistema, historico, pergunta, modelo, pesquisar, prazoMs);
+  anotarTempo('gemini:' + modelo, Date.now() - t0);
+  return txt;
+}
+async function viaGemini1Bruto(sistema, historico, pergunta, modelo, pesquisar, prazoMs) {
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.geminiChave },
@@ -258,7 +264,7 @@ async function viaGemini1(sistema, historico, pergunta, modelo, pesquisar) {
       ...(pesquisar ? { tools: [{ google_search: {} }] } : {}),
       generationConfig: { temperature: 0.4, maxOutputTokens: 700 },
     }),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(prazoMs),
   });
   if (!r.ok) throw new Error(`Gemini ${modelo} ${r.status}`);
   const j = await r.json();
@@ -271,9 +277,10 @@ const COMPATIVEIS = {
   nvidia: { url: 'https://integrate.api.nvidia.com/v1/chat/completions', chave: () => e.NVIDIA_API_KEY, modelo: () => e.NVIDIA_MODELO || 'nvidia/nemotron-3.5-super-vl-120b-a12b' },
   openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', chave: () => e.OPENROUTER_API_KEY, modelo: () => e.OPENROUTER_MODELO || 'google/gemma-4-31b-it:free' },
 };
-async function viaCompativel(nome, sistema, historico, pergunta, pesquisar = false, esforco = 'low') {
+async function viaCompativel(nome, sistema, historico, pergunta, pesquisar = false, esforco = 'low', { prazoMs = 8000 } = {}) {
   const busca = pesquisar && nome === 'groq'; // gpt-oss do Groq tem busca na web própria
   const p = COMPATIVEIS[nome];
+  const t0 = Date.now();
   const r = await fetch(p.url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${p.chave()}` },
@@ -282,13 +289,27 @@ async function viaCompativel(nome, sistema, historico, pergunta, pesquisar = fal
       messages: [{ role: 'system', content: sistema + (busca ? '' : '\n(Você não tem pesquisa na internet agora: se precisar, diga que não consegue pesquisar no momento.)') },
         ...historico.map((t) => ({ role: t.quem === 'eu' ? 'user' : 'assistant', content: t.texto })), { role: 'user', content: pergunta }],
     }),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(prazoMs),
   });
   if (!r.ok) throw new Error(`${nome} ${r.status}`);
-  return (await r.json()).choices?.[0]?.message?.content || '';
+  const txt = (await r.json()).choices?.[0]?.message?.content || '';
+  anotarTempo(nome, Date.now() - t0);
+  return txt;
 }
 
 const esfriando = new Map(); // provedor/modelo → até quando pular
+// Tempo médio de resposta de cada IA (média móvel): a mais rápida no momento vai primeiro.
+// Quem nunca respondeu entra com 2,5 s; quem deu cota/erro fica de fora por 10 min (esfriando).
+const tempos = new Map();
+export function anotarTempo(c, ms) { tempos.set(c, tempos.has(c) ? Math.round(tempos.get(c) * 0.7 + ms * 0.3) : ms); }
+export const esfriar = (c, ms = 10 * 60_000) => esfriando.set(c, Date.now() + ms);
+export const esfriandoAgora = (c) => esfriando.get(c) > Date.now();
+/** lista de provedores (nomes ou "gemini:modelo") → só os prontos, do mais rápido para o mais lento */
+export function maisRapidos(lista) {
+  return lista.filter((c) => !esfriandoAgora(c)).sort((a, b) => (tempos.get(a) ?? 2500) - (tempos.get(b) ?? 2500));
+}
+export const temposIAs = () => Object.fromEntries(tempos);
+const deuCota = (msg) => /\b(429|503|413|402)\b|timeout|aborted|quota/i.test(String(msg));
 /** quais provedores estão prontos (para a tela de configurações e o log) */
 export function provedores() {
   return ORDEM.filter((n) => (n === 'gemini' ? config.geminiChave : COMPATIVEIS[n]?.chave()));
@@ -305,15 +326,23 @@ export function saudeIAs() {
 }
 
 /** pergunta avulsa, sem histórico nem pesquisa (aprendizado da noite etc.): tenta as IAs na ordem */
-export async function perguntarIA(sistema, pergunta, { log = () => {} } = {}) {
+// prazoMs: tempo de cada tentativa; totalMs: tempo máximo somando todas (o resumo do aviso não pode esperar muito)
+export async function perguntarIA(sistema, pergunta, { log = () => {}, prazoMs = 8000, totalMs = 25_000, rotulo = 'IA avulsa' } = {}) {
   const ativos = provedores();
-  const ordem = [...ativos.filter((n) => n !== 'gemini'), ...(ativos.includes('gemini') ? ['gemini:' + config.geminiModelo] : [])];
+  const geminis = ativos.includes('gemini') ? [...new Set([config.geminiModelo, ...(config.geminiReservas || [])])].slice(0, 2).map((m) => 'gemini:' + m) : [];
+  const ordem = maisRapidos([...ativos.filter((n) => n !== 'gemini'), ...geminis]);
+  const ini = Date.now();
   for (const c of ordem) {
-    if (esfriando.get(c) > Date.now()) continue;
+    const resta = totalMs - (Date.now() - ini);
+    if (resta < 1500) break;
     try {
-      const r = c.startsWith('gemini:') ? await viaGemini1(sistema, [], pergunta, c.slice(7), false) : await viaCompativel(c, sistema, [], pergunta, false);
+      const prazo = Math.min(prazoMs, resta);
+      const r = c.startsWith('gemini:') ? await viaGemini1(sistema, [], pergunta, c.slice(7), false, { prazoMs: prazo }) : await viaCompativel(c, sistema, [], pergunta, false, 'low', { prazoMs: prazo });
       if (r.trim()) return r;
-    } catch (err) { log(`IA avulsa: ${err.message}`); }
+    } catch (err) {
+      log(`${rotulo}: ${err.message}`);
+      if (deuCota(err.message)) esfriar(c);
+    }
   }
   return '';
 }
@@ -367,7 +396,7 @@ export async function conversar(fala, { log = () => {}, forcarBusca = false } = 
   const outros = ativos.filter((n) => n !== 'gemini');
   // pesquisa: o Gemini "lite" primeiro (o mais rápido e o que menos estoura), depois o Groq com busca na web
   const geminisBusca = [...geminis.filter((c) => /lite/.test(c)), ...geminis.filter((c) => !/lite/.test(c))];
-  const fila = (sugestao && ORDEM[0] !== 'gemini' ? [...outros, ...geminisBusca] : sugestao ? [...geminisBusca, ...outros.filter((n) => n === 'nvidia'), ...outros.filter((n) => n !== 'nvidia')] : pesquisar ? [...geminisBusca.slice(0, 1), ...(outros.includes('groq') ? ['groq'] : []), ...geminisBusca.slice(1), ...outros.filter((n) => n !== 'groq')] : [...outros.slice(0, 1), ...geminis, ...outros.slice(1)]).filter((c) => !(esfriando.get(c) > Date.now()));
+  const fila = (sugestao && ORDEM[0] !== 'gemini' ? [...outros, ...geminisBusca] : sugestao ? [...geminisBusca, ...outros.filter((n) => n === 'nvidia'), ...outros.filter((n) => n !== 'nvidia')] : pesquisar ? [...geminisBusca.slice(0, 1), ...(outros.includes('groq') ? ['groq'] : []), ...geminisBusca.slice(1), ...outros.filter((n) => n !== 'groq')] : maisRapidos([...outros, ...geminis])).filter((c) => !(esfriando.get(c) > Date.now()));
   let bruto = '', via = '';
   const tentar = async (c) => {
     const t0 = Date.now();
@@ -382,6 +411,19 @@ export async function conversar(fala, { log = () => {}, forcarBusca = false } = 
     }
   };
   let ordem = fila.length ? fila : [...geminis, ...outros];
+  // Pergunta comum: primeiro o assistente COM FERRAMENTAS (busca no histórico inteiro, lembretes, cotações, música,
+  // preparar mensagem). Se nenhuma IA com ferramentas responder, segue o caminho de sempre logo abaixo.
+  let acao = null;
+  if (!sugestao && !pesquisar && process.env.ASSISTENTE_FERRAMENTAS !== '0') {
+    try {
+      const ag = await import('./agente.js');
+      ag.definirZap({ bancoWhatsApp: bancoZap, buscarDestino: buscarZap });
+      const curto = msgs && msgs.length > 6000 ? `${msgs.slice(0, 1500)}\n(…)\n${msgs.slice(-4500)}` : msgs;
+      const sisAg = ag.instrucoesComFerramentas(instrucoes(mem.fatos())) + (cot ? `\n\n${cot}` : '') + (curto ? `\n\nMensagens recebidas (mais antigas primeiro):\n${curto}` : '');
+      const r = await ag.responderComFerramentas({ sistema: sisAg, historico, pergunta, log, ia: { maisRapidos, anotarTempo, esfriar } });
+      if (r) { bruto = r.resposta; via = r.via; acao = r.acao || null; }
+    } catch (err) { log(`assistente (ferramentas): ${err.message}`); }
+  }
   // pesquisa: os dois primeiros correm juntos e vale o que responder primeiro (um Gemini lento não segura a resposta)
   if (pesquisar && ordem.length >= 2) {
     try { const x = await Promise.any([tentar(ordem[0]), tentar(ordem[1])]); bruto = x.r; via = x.via; } catch {}
@@ -413,5 +455,5 @@ export async function conversar(fala, { log = () => {}, forcarBusca = false } = 
   if (sugestao) guardarSugestao(resposta);
   mem.registrarTurno('eu', t);
   mem.registrarTurno('vigia', resposta);
-  return { resposta, via, memorizado };
+  return { resposta, via, memorizado, ...(acao ? { acao } : {}) };
 }

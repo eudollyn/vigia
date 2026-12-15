@@ -1,3 +1,4 @@
+// Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // Resumo e prioridade pelo Claude (Claude Code em modo "-p", sem nenhuma ferramenta).
 // Se o Claude não estiver disponível, usa um resumo simples (começo do texto + palavras de urgência).
 import { spawn, execFileSync } from 'node:child_process';
@@ -117,6 +118,16 @@ async function chamarGeminiUmaVez(entrada, modelo) {
   return (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
 }
 
+// Resumo pela IA mais rápida no momento (Groq, NVIDIA, Gemini...): antes ia só ao Gemini e, sem cota, tentava todos
+// os modelos duas vezes (o aviso esperava mais de 10 s). Cada tentativa tem até 5 s e o total até 9 s.
+async function chamarRapido(entrada) {
+  const { perguntarIA, provedores } = await import('./assistente.js');
+  if (!provedores().length) return chamarGemini(entrada);
+  const r = await perguntarIA(SISTEMA + '\nResponda SOMENTE o JSON.', entrada, { prazoMs: 5000, totalMs: 9000, rotulo: 'resumo' });
+  if (!r.includes('{')) throw new Error('as IAs não responderam a tempo');
+  return r;
+}
+
 let avisouIA = false;
 /** msg = { canal, de, grupo?, assunto?, texto, automatico? } → { prioridade, resumo, fala } */
 export async function resumir(msg) {
@@ -132,7 +143,7 @@ export async function resumir(msg) {
       log(claudeExe ? `Claude encontrado: ${claudeExe}` : 'Claude não encontrado: usando resumo simples.');
     }
     if (!claudeExe) return resumoSimples(msg);
-  } else if (!avisouIA) { log(`Resumo pelo Gemini (${config.geminiModelo}).`); avisouIA = true; }
+  } else if (!avisouIA) { log('Resumo pela IA mais rápida no momento (Groq, NVIDIA, Gemini...).'); avisouIA = true; }
 
   const entrada = [
     `Canal: ${msg.canal}`,
@@ -147,7 +158,7 @@ export async function resumir(msg) {
 
   await vaga();
   try {
-    const out = ia === 'gemini' ? await chamarGemini(entrada) : await chamarClaude(entrada);
+    const out = ia === 'gemini' ? await chamarRapido(entrada) : await chamarClaude(entrada);
     const json = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));
     let prioridade = ['urgente', 'normal', 'baixa'].includes(json.prioridade) ? json.prioridade : 'normal';
     // Mensagem direta de uma pessoa no WhatsApp sempre avisa e fala (a IA às vezes rebaixava "achei legal" para baixa).
@@ -159,7 +170,7 @@ export async function resumir(msg) {
       fala: String(json.fala || json.resumo || '').slice(0, 400),
     };
   } catch (e) {
-    if (!avisouFalha) { log(`${ia === 'gemini' ? 'Gemini' : 'Claude'} falhou (${e.message}). Usando resumo simples até voltar.`); avisouFalha = true; }
+    if (!avisouFalha) { log(`${ia === 'gemini' ? 'IA do resumo' : 'Claude'} falhou (${e.message}). Usando resumo simples até voltar.`); avisouFalha = true; }
     const r = resumoSimples(msg);
     if (msg.grupo && r.prioridade === 'normal') r.prioridade = 'baixa';
     return r;

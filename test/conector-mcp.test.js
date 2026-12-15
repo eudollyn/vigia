@@ -29,7 +29,7 @@ async function iniciarMcp(t, habilitar, whatsapp = true) {
   await mkdir(src);
   await writeFile(path.join(raiz, 'package.json'), '{"type":"module"}');
   await symlink(path.join(RAIZ_REPO, 'node_modules'), path.join(raiz, 'node_modules'), 'junction');
-  for (const nome of ['conector-gpt.js', 'config.js', 'whatsapp-banco.js', 'ferramentas-whatsapp.js', 'eventos-cotacao.js']) {
+  for (const nome of ['conector-gpt.js', 'config.js', 'whatsapp-banco.js', 'ferramentas-whatsapp.js', 'eventos-cotacao.js', 'email-consulta.js']) {
     await cp(path.join(RAIZ_REPO, 'src', nome), path.join(src, nome));
   }
   await writeFile(path.join(src, 'avisos.js'), 'export const log = console.log, dizer = () => {}, naFila = async () => {}, notificar = () => {};');
@@ -82,7 +82,7 @@ async function iniciarMcp(t, habilitar, whatsapp = true) {
 }
 
 const FERRAMENTAS_LEITURA = ['consultar_mensagens_whatsapp', 'buscar_mensagens_whatsapp', 'consultar_historico_conversa', 'consultar_anexos_whatsapp',
-  'obter_anexo_whatsapp', 'listar_conversas_whatsapp', 'listar_grupos_whatsapp', 'listar_contatos_whatsapp', 'sincronizar_historico_whatsapp', 'verificar_status_whatsapp', 'obter_cotacao', 'confirmar_processamento_cotacao'];
+  'obter_anexo_whatsapp', 'listar_conversas_whatsapp', 'listar_grupos_whatsapp', 'listar_contatos_whatsapp', 'sincronizar_historico_whatsapp', 'verificar_status_whatsapp', 'obter_cotacao', 'confirmar_processamento_cotacao', 'informar_prazos_cotacao'];
 
 test('MCP bloqueia a leitura por padrão ou com o WhatsApp desativado', async (t) => {
   for (const argumento of [[false, true], [true, false]]) {
@@ -107,7 +107,7 @@ test('MCP autentica a consulta e restringe cada credencial ao próprio conjunto 
   const lista = await (await post(leitura, 'tools/list')).json();
   assert.deepEqual(lista.result.tools.map((f) => f.name).sort(), [...FERRAMENTAS_LEITURA].sort());
   // só a confirmação do Dot grava algo (o registro local do Vigia); nenhuma ferramenta de leitura envia nada
-  assert.ok(lista.result.tools.every((f) => f.annotations.readOnlyHint === true || f.name === 'confirmar_processamento_cotacao'));
+  assert.ok(lista.result.tools.every((f) => f.annotations.readOnlyHint === true || ['confirmar_processamento_cotacao', 'informar_prazos_cotacao'].includes(f.name)));
   assert.ok(lista.result.tools.every((f) => f.annotations.destructiveHint !== true && !/^enviar|^responder/.test(f.name)));
   const envioLista = await (await post(envio, 'tools/list')).json();
   assert.deepEqual(envioLista.result.tools.map((f) => f.name), ['listar_arquivos', 'pesquisar_contatos', 'enviar_whatsapp', 'enviar_email', 'responder_email']);

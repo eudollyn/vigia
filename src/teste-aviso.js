@@ -1,3 +1,4 @@
+// Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // npm run teste-aviso → mostra uma notificação e fala uma frase, para conferir som e voz.
 import { avisar } from './avisos.js';
 import { resumir } from './resumo.js';

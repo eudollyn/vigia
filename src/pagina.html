@@ -118,6 +118,10 @@ canvas#ceu{position:fixed;inset:0;width:100%;height:100%;display:block}
 .player .bt{width:34px;height:30px;border-radius:999px;border:1px solid var(--borda);background:var(--vidro);color:var(--txt);cursor:pointer;font-size:14px;line-height:1;transition:transform .15s,border-color .2s}
 .player .bt:hover{border-color:#c79bff} .player .bt:active{transform:scale(.92)}
 .player .bt.pp{width:42px}
+.player .vol{display:flex;align-items:center;gap:4px;margin-left:auto}
+.player .vol .bt{width:30px}
+.player .volN{min-width:34px;text-align:center;font:600 12px "Inter Tight",system-ui;color:#d5b5ff;font-variant-numeric:tabular-nums}
+.player .volN a{color:var(--ouro);text-decoration:none}
 .player .dicaP{color:var(--sub);font-size:12.5px} .player .dicaP a{color:var(--ouro)}
 
 /* Letras sincronizadas: painel independente dos avisos do Vigia. */
@@ -197,6 +201,12 @@ canvas#ceu{position:fixed;inset:0;width:100%;height:100%;display:block}
       <section class="cfg-sec"><h3>Saúde do Vigia</h3><div id="cfgSaude" class="cfg-saude">—</div></section>
       <section class="cfg-sec"><h3>Envios pelo ChatGPT</h3>
         <p id="cfgEnvios">—</p><button class="mag" id="cfgZerar">Zerar contador agora</button></section>
+      <section class="cfg-sec"><h3>Acesso de outros aparelhos</h3>
+        <p class="cfg-dica">Gera um link de <b>uso único</b> (vale por pouco tempo; o link anterior deixa de valer). Abra-o no outro aparelho: ele ganha uma sessão própria e a chave não aparece em endereço nenhum.
+        Pela rede só funciona com <b>PAGINA_REDE</b> ligado (grupo Página, abaixo) e o Vigia reiniciado.</p>
+        <div class="cfg-linha"><button class="mag" id="cfgLink">Gerar link de uso único</button></div>
+        <div id="cfgLinks" class="cfg-dica" style="word-break:break-all;user-select:all"></div>
+        <p class="cfg-dica">Programas do notebook (rode o instalar.bat de cada um <b>no notebook</b>): <a href="/notebook/ligar-pc.zip">Ligar o PC + atalho Vigia</a> · <a href="/notebook/musica.zip">Leitor de música</a></p></section>
       <div id="cfgCampos"></div>
       <section class="cfg-sec"><h3>Memória <small id="cfgPasta"></small></h3>
         <div id="cfgFatos" class="cfg-fatos"></div>
@@ -231,8 +241,7 @@ canvas#ceu{position:fixed;inset:0;width:100%;height:100%;display:block}
 <script>
 (function(){
   const $c=id=>document.getElementById(id);
-  const chaveK=new URLSearchParams(location.search).get('k')||'';
-  const api=(p,corpo)=>fetch(p+(p.includes('?')?'&':'?')+'k='+encodeURIComponent(chaveK),corpo?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)}:{}).then(r=>r.json());
+  const api=(p,corpo)=>fetch(p,corpo?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)}:{}).then(r=>r.json());
   const esc=s=>String(s??'').replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
   function mostrarEnvios(e){ $c('cfgEnvios').textContent = e ? `${e.usados} de ${e.limite} envios usados na última hora${e.usados?` · próxima vaga em ${e.liberaEm} min`:''}` : 'Conector do ChatGPT desligado.'; }
   function mostrarSaude(s){ if(!s){ $c('cfgSaude').textContent='—'; return; }
@@ -267,6 +276,12 @@ canvas#ceu{position:fixed;inset:0;width:100%;height:100%;display:block}
   });
   $c('bConfig').addEventListener('click',abrir);
   $c('cfgFechar').addEventListener('click',()=>{ $c('cfg').hidden=true; });
+  $c('cfgLink').addEventListener('click',async()=>{
+    const d=await api('/sessao/link',{}).catch(()=>null);
+    if(!d){ $c('cfgLinks').textContent='Não consegui gerar o link.'; return; }
+    $c('cfgLinks').innerHTML=(d.rede.length?'<b>Outro aparelho da rede:</b><br>'+d.rede.map(esc).join('<br>')+'<br>':'<b>Acesso pela rede desligado</b> (só este PC).<br>')
+      +'<b>Este PC:</b> '+esc(d.local)+`<br><small>Vale ${esc(d.minutos)} min e uma vez só.</small>`;
+  });
   $c('cfg').addEventListener('click',ev=>{ if(ev.target.id==='cfg') $c('cfg').hidden=true; });
   $c('cfgZerar').addEventListener('click',async()=>{ const d=await api('/config/envios',{}); mostrarEnvios(d.envios); $c('cfgMsg').textContent='Contador zerado.'; });
   $c('cfgAddFato').addEventListener('click',async()=>{ const v=$c('cfgNovoFato').value.trim(); if(!v) return; const d=await api('/config/memoria',{adicionar:v}); $c('cfgNovoFato').value=''; mostrarFatos(d.fatos); });
@@ -292,6 +307,11 @@ canvas#ceu{position:fixed;inset:0;width:100%;height:100%;display:block}
         <button class="bt" data-c="anterior" title="Anterior">⏮</button>
         <button class="bt pp" data-c="tocar-pausar" id="pPP" title="Tocar / pausar">⏸</button>
         <button class="bt" data-c="proxima" title="Próxima">⏭</button>
+        <span class="vol" title="Volume do notebook">
+          <button class="bt" data-c="volume-menos" title="Abaixar o volume">🔉</button>
+          <span class="volN" id="pVol">—</span>
+          <button class="bt" data-c="volume-mais" title="Aumentar o volume">🔊</button>
+        </span>
       </div>
     </div>
     <div class="dicaP" id="pDica" hidden></div>
@@ -316,7 +336,6 @@ canvas#ceu{position:fixed;inset:0;width:100%;height:100%;display:block}
 </div>
 
 <script>
-const k = new URLSearchParams(location.search).get('k');
 const $ = (id) => document.getElementById(id);
 const logoVigia = new Image(); logoVigia.src = $("vigia-favicon").href;
 let NOME = 'Sr. João';
@@ -469,7 +488,7 @@ $('lista').addEventListener('pointermove', e => {
 });
 
 /* ---------------- botões: magnéticos, "Responder" e "Até amanhã" (segurar) ---------------- */
-function comando(c, t){ fetch('/comando?k='+k+'&c='+c+'&t='+encodeURIComponent(t||''),{method:'POST'}).catch(()=>{}); }
+function comando(c, t){ fetch('/comando?c='+c+'&t='+encodeURIComponent(t||''),{method:'POST'}).catch(()=>{}); }
 addEventListener('pointermove', e => {
   for (const b of document.querySelectorAll('.mag')){
     const r=b.getBoundingClientRect(), dx=e.clientX-(r.left+r.width/2), dy=e.clientY-(r.top+r.height/2), d=Math.hypot(dx,dy);
@@ -525,7 +544,7 @@ function plim(){ return new Promise(ok => { try { const ac=contexto(), t=ac.curr
 // "Cancelar": para o que estiver tocando/ouvindo/gravando e descarta o que estava na fila
 let gerPagina = 0, pararAtual = null;
 function pararTudo(){ gerPagina++; const f = pararAtual; pararAtual = null; try { f && f(); } catch(e) {} }
-const CANCELAR = /\bcancel(a|ar|e|ou|em)\b/;
+/*ROTAS_VOZ*/ // (o servidor cola aqui src/rotas-voz.js: CANCELAR, classificarFala, comandos de música)
 const semAcentoP = (t) => String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 // Durante a fala ou um áudio, a escuta de comandos fica desligada (para não ouvir a própria voz),
 // mas uma escuta SÓ de "cancelar" continua ligada: falou "cancela", o som para na hora.
@@ -539,7 +558,7 @@ function ligarEscutaCancelar(){
       if(!CANCELAR.test(semAcentoP(e.results[i][0].transcript))) continue;
       querEscutaCancelar=false; try{ recCancel.abort(); }catch(er){}
       pararTudo(); estado('Cancelado','cmd'); setTimeout(()=>{ if(anima.modo==='cmd') estado('Esperando mensagens…'); },2500);
-      fetch('/comando?k='+k+'&c=cancela&t='+encodeURIComponent('cancelar (durante a fala)'),{method:'POST'}).catch(()=>{});
+      fetch('/comando?c=cancela&t='+encodeURIComponent('cancelar (durante a fala)'),{method:'POST'}).catch(()=>{});
       return; } };
     recCancel.onend=()=>{ cancelAtivo=false; avisarFimCancel.splice(0).forEach(f=>f()); if(querEscutaCancelar) setTimeout(tentarCancel,150); };
     recCancel.onerror=()=>{ cancelAtivo=false; };
@@ -552,10 +571,10 @@ function desligarEscutaCancelar(){ querEscutaCancelar=false; if(recCancel&&cance
 // antes de abrir o microfone para ouvir você, a escuta do "cancelar" precisa ter parado (o Chrome só deixa uma por vez)
 function aguardarCancelParar(){ return cancelAtivo ? new Promise(ok => { avisarFimCancel.push(ok); setTimeout(ok, 800); }) : Promise.resolve(); }
 function tocar(id){ const g = gerPagina; fila = fila.then(() => new Promise(async r => {
-  if (g !== gerPagina) { fetch('/tocado/'+id+'?k='+k,{method:'POST'}).catch(()=>{}); return r(); }
+  if (g !== gerPagina) { fetch('/tocado/'+id,{method:'POST'}).catch(()=>{}); return r(); }
   pausar(); estado('Falando…','falando'); ligarEscutaCancelar(); // o "cancela" vale sempre, inclusive no modo música
   if (musica) await plim();
-  const a = new Audio('/audio/'+id+'?k='+k); a.crossOrigin='anonymous';
+  const a = new Audio('/audio/'+id); a.crossOrigin='anonymous';
   let medir = null;
   try { // mede o volume da fala para a esfera pulsar; no modo música, aumenta o volume (com compressor para não distorcer)
     const ac = contexto(), src = ac.createMediaElementSource(a), an = ac.createAnalyser(); an.fftSize = 512;
@@ -565,7 +584,7 @@ function tocar(id){ const g = gerPagina; fila = fila.then(() => new Promise(asyn
     medir = setInterval(()=>{ an.getByteTimeDomainData(buf); let s=0; for(const v of buf){const x=(v-128)/128; s+=x*x;} anima.alvo = Math.min(1, Math.sqrt(s/buf.length)*5); }, 50);
   } catch(e) {}
   // erro = o navegador não tocou (som bloqueado depois de recarregar a página etc.): o Vigia fala pelo PC
-  const fim = (erro) => { clearInterval(medir); anima.alvo = 0; estado(erro ? 'Som bloqueado: toque na página' : 'Esperando mensagens…'); fetch('/tocado/'+id+'?k='+k+(erro?'&erro='+encodeURIComponent(erro):''),{method:'POST'}).catch(()=>{}); retomar(); r(); };
+  const fim = (erro) => { clearInterval(medir); anima.alvo = 0; estado(erro ? 'Som bloqueado: toque na página' : 'Esperando mensagens…'); fetch('/tocado/'+id+(erro?'?erro='+encodeURIComponent(erro):''),{method:'POST'}).catch(()=>{}); retomar(); r(); };
   let feito = false; const fim1 = (erro) => { if (feito) return; feito = true; desligarEscutaCancelar(); if (pararAtual === parar) pararAtual = null; fim(typeof erro === 'string' ? erro : ''); };
   const parar = () => { try { a.pause(); } catch(e) {} fim1(); };
   pararAtual = parar;
@@ -586,7 +605,7 @@ function wav16(quadros, rate){ let total=0; for(const q of quadros) total+=q.len
   w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
   v.setUint32(24,16000,true);v.setUint32(28,32000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
   for(let i=0;i<n;i++){const x=Math.max(-1,Math.min(1,src[Math.floor(i*r)]));v.setInt16(44+i*2,x*32767,true);} return new Blob([buf],{type:'audio/wav'}); }
-function enviarFala(id, blob){ fetch('/fala/'+id+'?k='+k,{method:'POST',body:blob||new Blob([])}).catch(()=>{}); }
+function enviarFala(id, blob){ fetch('/fala/'+id,{method:'POST',body:blob||new Blob([])}).catch(()=>{}); }
 function ouvir(p){ const g = gerPagina; fila = fila.then(async()=>{ if (g !== gerPagina || (musica && p.automatico)) return enviarTexto(p.id, ''); pausar(); try { await (p.gravar ? gravarRecado(p) : SR && micOk ? ouvirComChrome(p) : ouvirAgora(p)); } finally { retomar(); } }); }
 
 // "Mande um áudio para…": GRAVA a sua voz (MediaRecorder, Opus). O reconhecimento do Chrome roda junto só para
@@ -614,7 +633,7 @@ async function gravarRecado(p){
         estado(enviar ? 'Áudio gravado. Ouça para conferir…' : 'Esperando mensagens…', enviar ? 'cmd' : '');
         if (!enviar) { enviarFala(p.id, null); return res(); }
         const blob = new Blob(pedacos, { type: tipo });
-        fetch('/fala/'+p.id+'?k='+k, { method:'POST', headers:{ 'Content-Type':'audio/webm', 'X-Texto': encodeURIComponent(texto) }, body: blob }).catch(()=>{});
+        fetch('/fala/'+p.id, { method:'POST', headers:{ 'Content-Type':'audio/webm', 'X-Texto': encodeURIComponent(texto) }, body: blob }).catch(()=>{});
         res();
       };
       try { gravador.stop(); } catch(e) { gravador.onstop(); } };
@@ -644,26 +663,27 @@ async function gravarRecado(p){
 // Devolve o TEXTO pronto ao PC. Termina após `silencioMs` sem fala nova, ou em `maxMs`.
 // rascunho editável: digitar avisa o PC para esperar; "Enviar"/"Cancelar" respondem pela caixa (e param a escuta de voz)
 let rascId=null, avisouEditando=false;
-const rascPost=(corpo)=>{ if(rascId) fetch('/rascunho/'+rascId+'?k='+k,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)}).catch(()=>{}); };
+const rascPost=(corpo)=>{ if(rascId) fetch('/rascunho/'+rascId,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)}).catch(()=>{}); };
 const pararEscuta=()=>{ const f=pararAtual; pararAtual=null; try{ f&&f(); }catch(e){} };
 $('rascTexto').addEventListener('input',()=>{ if(!avisouEditando){ avisouEditando=true; rascPost({acao:'editando'}); } });
 $('rascEnviar').addEventListener('click',()=>{ const t=$('rascTexto').value.trim(); if(!t) return; rascPost({acao:'enviar',texto:t}); pararEscuta(); $('rascunho').hidden=true; });
 $('rascCancelar').addEventListener('click',()=>{ rascPost({acao:'cancelar'}); pararEscuta(); $('rascunho').hidden=true; });
 $('rascTexto').addEventListener('keydown',e=>{ if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); $('rascEnviar').click(); } });
-function enviarTexto(id, texto){ fetch('/fala/'+id+'?k='+k,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:texto||''}).catch(()=>{}); }
+function enviarTexto(id, texto, erros){ const h={'Content-Type':'text/plain;charset=utf-8'}; if(erros&&erros.length) h['X-Erro']=erros.join(',').slice(0,200);
+  fetch('/fala/'+id,{method:'POST',headers:h,body:texto||''}).catch(()=>{}); }
 async function ouvirComChrome(p){
   try { const ac=contexto(); await ac.resume(); const t=ac.currentTime, os=ac.createOscillator(), g=ac.createGain();
     os.frequency.value=880; g.gain.setValueAtTime(.25,t); g.gain.linearRampToValueAtTime(0,t+.15); os.connect(g); g.connect(ac.destination); os.start(t); os.stop(t+.16); } catch(e) {}
   await new Promise(r=>setTimeout(r,250)); // deixa o bipe terminar antes de abrir o reconhecimento
   estado('Ouvindo você…','ouvindo'); chip('cMic','ouvindo','Ouvindo');
-  const finais = []; let parcial = '', comecou = false, ultimaFala = 0, acabou = false;
+  const finais = [], erros = []; let parcial = '', comecou = false, ultimaFala = 0, acabou = false;
   const r = new SR(); r.lang='pt-BR'; r.continuous=true; r.interimResults=true; r.maxAlternatives=1;
   await new Promise(res => {
     const fim = () => { if (acabou) return; acabou = true; clearInterval(relogio); try{ r.abort(); }catch(e){}
       const texto = (finais.join(p.pausas ? ' | ' : ' ') + (p.pausas && parcial.trim() && finais.length ? ' | ' : ' ') + parcial).replace(/\s+/g,' ').trim();
       anima.alvo = 0; estado(texto ? '“'+texto+'”' : 'Esperando mensagens…', texto ? 'cmd' : ''); chip('cMic','ok','Microfone');
       setTimeout(()=>{ if(anima.modo==='cmd') estado('Esperando mensagens…'); },4000);
-      enviarTexto(p.id, texto); res(); };
+      enviarTexto(p.id, texto, texto ? null : erros); res(); };
     const inicio = Date.now();
     const relogio = setInterval(() => {
       const agora = Date.now();
@@ -682,7 +702,8 @@ async function ouvirComChrome(p){
     // tenta de novo a cada 250 ms até o fim da janela — nunca fecha a janela por causa disso.
     const tentar = () => { if (acabou) return; try { r.start(); } catch(e) { setTimeout(tentar, 250); } };
     r.onend = () => { if (!acabou) setTimeout(tentar, 200); }; // o Chrome às vezes encerra sozinho: retoma
-    r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { chip('cMic','mal','Microfone bloqueado'); fim(); } };
+    r.onerror = e => { if (e.error && e.error !== 'no-speech' && !erros.includes(e.error)) erros.push(e.error);
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { chip('cMic','mal','Microfone bloqueado'); fim(); } };
     Promise.all([aguardarComandosPararem(), aguardarCancelParar()]).then(tentar);
   });
 }
@@ -749,57 +770,12 @@ function iniciarComandos(){
     // modo música: "Vigia, próxima", "próxima música", "volta a música", "pausa a música", "continua a música"
     // sem "Vigia" a frase precisa ter "música/faixa" (letra cantada com "volta" ou "para" não troca a faixa)
     // a letra da música passa pelo microfone: no modo música só valem os comandos de música e o "cancelar"
-    if(musica){ const mc=comandoMusicaVoz(s, chamou); if(mc) executarMusicaVoz(mc); else if(CANCELAR.test(s) && curta){ pararTudo(); fetch('/comando?k='+k+'&c=cancela&t='+encodeURIComponent(t),{method:'POST'}).catch(()=>{}); } continue; }
-    // lembretes: "quais lembretes eu tenho?", "apaga/cancela o lembrete do cliente", "adia 10 minutos" (antes do "cancelar" geral)
-    if(/^\W*(quais|que|meus|lista|liste|tenho)\b.{0,25}\blembretes?\b|^\W*(apaga|apague|apagar|cancela|cancele|cancelar|remove|remova|exclui|tira)\w*\b.{0,30}\blembretes?\b|^\W*(adia|adie|adiar|soneca)\b.{0,10}\d|^\W*(me\s+)?lembra\s+(de novo|outra vez|novamente)\b/.test(s)) c='lembrete';
-    // escolher a sugestão de resposta: "manda a segunda", "responde com a primeira", "a terceira"
-    else if(/^\W*(vigia\W+)?((pode|entao|vai|quero|escolho|usa|use|vai de|vai com)\s+)*((manda|mande|mandar|envia|envie|enviar|responde|responda|responder)\s+)?((com|de|a|o)\s+)*(primeira|segunda|terceira)(\s+(opcao|sugestao|ai|mesmo|ela|vigia))*\W*$/.test(s)) c='usar-sugestao';
-    // cotações: "cobra o evento 300123", "quais cotações estão pendentes?", "quem não respondeu o evento 300123?"
-    else if(/^\W*(cobra|cobre|cobrar)\b.{0,40}\b(evento|cota\w*|fornecedor\w*|3\d{5})\b/.test(s)) c='cobrar';
-    else if(/\b(cotac\w*|fornecedor\w*|evento\s+3\d{5})\b/.test(s) && /^\W*(quais|qual|quantas|quantos|quem|o que|tem|ha|alguma|algum|como)\b/.test(s)) c='assistente';
-    else if(CANCELAR.test(s)) { c='cancela'; pararTudo(); } // "cancelar" em QUALQUER frase: para tudo na hora
-    else if(/^\W*(pode\s+)?(abra|abre|abrir|abri)\s+(o\s+|os\s+)?(ultimo\s+)?links?\b/.test(s)) c='abrir-link'; // "abra o link (do Ana)"
-    // e-mail a qualquer momento: "leia o e-mail", "lê esse e-mail", "leia o e-mail da Júlia", "leia o e-mail inteiro", "quem mandou o último e-mail?"
-    else if(/^\W*(pode\s+)?(me\s+)?(le|leia|ler|lea|lia|abre|abra|mostra|fala)\s+(pra mim\s+|para mim\s+)?((o|esse|este|aquele|a)\s+)?(meu\s+)?(ultimo\s+|novo\s+)?e-?\s?mail\b|^\W*o que (diz|dizia|fala|falou) (o|esse|aquele) (ultimo )?e-?\s?mail\b|^\W*(de )?quem (me )?(mandou|enviou|e|era) (o |esse )?(ultimo )?e-?\s?mail\b/.test(s)) c='leia-email';
-    // "silencia o Ana (por 2 horas)" / "volta a avisar o Ana"
-    else if(/^\W*(pode\s+)?(volta|voltar|volte)\s+a\s+(avisar|falar)\s+\S|^\W*(tira|tirar|tire)\s+o\s+silencio\s+\S|^\W*(dessilencia|dessilenciar|desmuta|desmutar)\s+\S/.test(s)) c='dessilenciar';
-    else if(/^\W*(pode\s+)?(silencia|silencie|silenciar|pausa|pause|pausar|muta|mute|mutar)\s+\S/.test(s)) c='silenciar';
-    // "encaminha essa mensagem para o Ana" / "encaminha a última mensagem do Bruno pro Ana"
-    else if(/^\W*(pode\s+)?(encaminh\w*|repass\w*|reenvi\w*)\b/.test(s)) c='encaminhar';
-    // assistente (conversa contínua com memória): "Vigia, ...", pesquisas, sugestões de resposta, memória
-    else if(/^\W*(pesquisa|pesquise|procura|procure|busca|busque|me (fala|explica|conta)|explica)\b.{0,15}\b(sobre|na internet|no google)\b/.test(s)
-         || /^\W*(guarda|guarde|anota|anote|memoriza|memorize|lembre[- ]se|esquece que|esqueca que|muda de assunto|nova conversa)\b/.test(s)
-         || /^\W*o que voce (sabe|lembra)\b/.test(s)
-         || /^\W*(quando eu (falar|disser|digo|falo)|se eu (falar|disser)|toda vez que eu (falar|disser))\s+\S/.test(s)) c='assistente';
-    // perguntas sobre as mensagens: "o que o Ana falou sobre o carro?", "qual o valor que o Bruno passou?"
-    else if(/^\W*(o que|oque|qual|quais|quanto|quantos|quantas|quando|onde|quem|que horas|que dia)\b.*\b(falou|falaram|disse|disseram|mandou|mandaram|passou|passaram|pediu|pediram|perguntou|comentou|marcou|enviou|combinou|avisou|respondeu|escreveu|contou|explicou)\b/.test(s)
-         || /^\W*(procura|procure|pesquisa|pesquise|busca|busque)\b.*\b(mensage\w*|conversa|whats\w*|zap|e-?mails?|historico)\b/.test(s)) c='perguntar';
-    // respostas rápidas: hora, tempo, e-mails de hoje, repete
-    else if(/^\W*((me\s+)?(diz|fala|fale)\s+)?(que|qual)\s+(horas?|hora que)\b|^\W*(me\s+)?(diz|fala|fale)\s+(a|as)\s+horas?\b/.test(s)) c='hora';
-    else if(/^\W*(sera que\s+)?(vai|vai ter|tem previsao de)\s+chover\b|^\W*(como\s+)?(esta|ta|vai|vai estar|vai ficar)\s+o\s+(tempo|clima)\b|^\W*(qual\s+)?(a|e a)?\s*previsao\b|^\W*previsao do tempo\b|^\W*(quantos graus|qual a temperatura|ta (frio|calor))\b/.test(s)) c='clima';
-    else if(/^\W*(pode\s+)?(le|leia|ler|lista|liste|quais|que)\s+(os\s+|sao os\s+)?(meus\s+)?(e-?\s?mails?)\b|^\W*(chegou|chegaram)\s+(algum\s+)?e-?\s?mails?\b/.test(s)) c='emails';
-    else if(/^\W*(repete|repita|repetir|fala de novo|diz de novo|fala outra vez|o que voce (disse|falou)|como e que e)(\s+(por favor|ai|vigia))?\W*$/.test(s)) c='repete';
-    else if(/^\W*(envia|envie|enviar|manda|mande|mandar|grava|grave|gravar)\b.{0,12}\baudio\b/.test(s)) c='enviar-audio';
-    else if(/^\W*(envia|envie|enviar|manda|mande|mandar)\b.*\bmensage/.test(s)) c='enviar';
-    // recado: "fala pro Aninha responder logo", "avisa o Bruno que eu vou atrasar", "pede pra Carla me ligar"
-    else if(/^\W*(fala|fale|diz|diga|avisa|avise|pede|peca|manda|mande)\s+(pro|pra|para|pros|pras|ao|a|o)\s+(?!que\b|isso\b|de novo\b)\S+\s+\S/.test(s)) c='recado';
-    else if(/^\W*(me\s+)?(lembra|lembre|lembrar|cria um lembrete|criar lembrete|lembrete)\b/.test(s)) c='lembrete';
-    // "até amanhã" só como a FRASE INTEIRA (com no máximo "tchau/valeu/boa noite" antes e "Vigia" depois):
-    // "vamos conversar até amanhã" desligou o PC por engano
-    else if(/^\W*((tchau|valeu|boa noite|ok)\W+)?ate amanha(\W+(vigia|jarvis))?\W*$/.test(s)) c='ate-amanha';else if(curta && /\brespond/.test(s) && !/^\W*(responda|responde|responder)\s+\S/.test(s)) c='responda';
-    // com o NOME: "ouça o último áudio do Ana", "leia a última mensagem da Carla", "responda o Diego (com áudio)"
-    else if(/^\W*(ouca|ouve|ouvir|escuta|escute|escutar|toca|toque|tocar|reproduz\w*)\b.{0,30}\baudios?\b.*\b(d[oa]s?|de)\s+\S/.test(s)) c='ouca-de';
-    else if(/^\W*(pode\s+)?(leia|le|ler)\b.{0,30}\b(d[oa]s?|de)\s+\S/.test(s) || /^\W*(leia|le|ler)\s+o que\b/.test(s)) c='leia-de';
-    else if(/^\W*(responda|responde|responder)\s+\S/.test(s)) c='responda-de';
-    else if(/^\W*(ouca|ouve|ouvir|escuta|escute|escutar|toca|toque|tocar)\b.{0,25}\baudio\b/.test(s)) c='ouca-audio';
-    // "leia", "lê aí", "leia pra mim", "leia essa mensagem", "pode ler por favor", "o que diz?"
-    else if(/^\W*(pode\s+)?(me\s+)?(leia|le|ler|lea|lia)(\s+(pra mim|para mim|ai|isso|essa|esta|ela|ele|a|o|ultima|ultimo|mensagem|recado|por favor|vigia|de novo|agora))*\W*$/.test(s)
-         || /^\W*o que (diz|dizia|ela disse|ele disse|disse|ela falou|ele falou|ela mandou|ele mandou)\W*$/.test(s)) c='leia';
-    // conversa contínua: logo depois de uma pergunta, a próxima frase (sem comando) continua o assunto
-    if(!c && chamou && s.split(/\s+/).filter(Boolean).length >= 2) c='assistente';
+    if(musica){ const mc=comandoMusicaVoz(s, chamou); if(mc) executarMusicaVoz(mc); else if(CANCELAR.test(s) && curta){ pararTudo(); fetch('/comando?c=cancela&t='+encodeURIComponent(t),{method:'POST'}).catch(()=>{}); } continue; }
+    c = classificarFala(s, { chamou });
     // conversa de fundo ("manda o código do jogo…") virava comando: agora só com "Vigia, …" (ou o atalho Page Up).
     // Sem "Vigia" valem só os curtos e seguros: cancelar, leia, repete, responda (curto), até amanhã e "manda a segunda".
-    if(c && !chamou && !['cancela','leia','repete','responda','ate-amanha','usar-sugestao'].includes(c)){
+    if(c==='cancela') pararTudo(); // "cancelar" em QUALQUER frase: para tudo na hora
+    if(c && !chamou && !SEM_VIGIA.includes(c)){
       estado('Ouvi "'+t.slice(0,40)+'" · para comandos, comece com "Vigia"','cmd'); setTimeout(()=>{ if(anima.modo==='cmd') estado('Esperando mensagens…'); },3500);
       c=null;
     }
@@ -808,7 +784,7 @@ function iniciarComandos(){
     if(c==='assistente' || c==='perguntar') conversaAte = Date.now() + 45000;
     else if(c) conversaAte = 0;
     if(c){ estado('“'+t+'”','cmd'); setTimeout(()=>{ if(anima.modo==='cmd') estado('Esperando mensagens…'); },4000);
-      fetch('/comando?k='+k+'&c='+c+'&t='+encodeURIComponent(t),{method:'POST'}).catch(()=>{}); } } };
+      fetch('/comando?c='+c+'&t='+encodeURIComponent(t),{method:'POST'}).catch(()=>{}); } } };
   chip('cCmd','ok','Comandos'); aplicarMusica(); ligarRec();
 }
 $('bMusica').addEventListener('click', e => {
@@ -826,9 +802,10 @@ $('b').onclick = async () => {
     try { const s=await navigator.mediaDevices.getUserMedia({audio:true}); s.getTracks().forEach(x=>x.stop()); micOk=true; chip('cMic','ok','Microfone'); }
     catch(e){ chip('cMic','mal','Microfone não liberado'); }
   } else chip('cMic','mal','Microfone precisa da liberação no navegador');
-  const es = new EventSource('/eventos?k='+k+'&mic='+(micOk?1:0));
+  const es = new EventSource('/eventos?mic='+(micOk?1:0));
   es.onopen = ()=> chip('cConex','ok','PC conectado');
-  es.onerror = ()=> chip('cConex','mal','Reconectando ao PC…');
+  es.onerror = ()=>{ chip('cConex','mal','Reconectando ao PC…');
+    fetch('/status',{cache:'no-store'}).then(r=>{ if(r.status===403){ es.close(); chip('cConex','mal','Sessão expirada: abra um link novo'); } }).catch(()=>{}); };
   es.addEventListener('tocar', e=>tocar(e.data));
   es.addEventListener('ouvir', e=>ouvir(JSON.parse(e.data)));
   // rascunho: a mensagem antes de enviar, editável
@@ -870,7 +847,7 @@ async function letraBuscar(faixa){
   if(letraBuscando)return;letraBuscando=true;
   const pedido=++letraPedido;letraMensagem('Buscando letra sincronizada…');
   try{
-    const r=await fetch('/musica/letras?k='+encodeURIComponent(k)+'&faixa='+encodeURIComponent(faixa),{cache:'no-store',signal:AbortSignal.timeout(30000)});
+    const r=await fetch('/musica/letras?faixa='+encodeURIComponent(faixa),{cache:'no-store',signal:AbortSignal.timeout(30000)});
     const obj=await r.json();
     if(pedido!==letraPedido||faixa!==letraChave)return;
     if(obj.faixa&&obj.faixa!==faixa)return;
@@ -921,7 +898,7 @@ let capaAtual = null, timerPlayer = null, pedidoPlayer=0;
 async function atualizarPlayer(){
   const pedido=++pedidoPlayer;
   if (!musica){ $('player').hidden = true; letraReset(); return; }
-  let m = null; try { m = await (await fetch('/musica?k='+k, { cache:'no-store', signal:AbortSignal.timeout(6000) })).json(); } catch(e) {}
+  let m = null; try { m = await (await fetch('/musica', { cache:'no-store', signal:AbortSignal.timeout(6000) })).json(); } catch(e) {}
   if (!musica || pedido!==pedidoPlayer) return;
   $('player').hidden = false;
   const tocandoAlgo = m && m.instalado && m.ativo;
@@ -929,45 +906,42 @@ async function atualizarPlayer(){
   if (!tocandoAlgo){
     $('pDica').innerHTML = !m ? 'Sem conexão com o PC…'
       : m.instalado ? 'Nada tocando no notebook agora.'
-      : 'Para ver a música aqui, instale o <a href="/notebook/musica.zip?k='+encodeURIComponent(k)+'">Leitor de música</a> neste notebook (uma vez só).';
+      : 'Para ver a música aqui, instale o <a href="/notebook/musica.zip">Leitor de música</a> neste notebook (uma vez só).';
     letraReset(); capa(null); return;
   }
   $('pTit').textContent = m.titulo || 'Sem título'; $('pTit').title = m.titulo || '';
   $('pArt').textContent = [m.artista, m.app].filter(Boolean).join(' · ');
   $('pPP').textContent = m.tocando ? '⏸' : '▶'; $('pPP').title = m.tocando ? 'Pausar' : 'Tocar';
   capa(m.capa); letraAtualizar(m);
+  mostrarVolume(m.volume, m.versao);
+}
+// volume do Windows do notebook; leitor de música antigo não manda o volume: pede para atualizar
+let volumeMexidoEm=0;
+function mostrarVolume(v, versao){
+  if (Date.now()-volumeMexidoEm < 2500) return; // acabou de clicar: não volta o número antigo
+  const el=$('pVol');
+  if (Number.isInteger(v)) { el.textContent=v+'%'; el.dataset.v=v; return; }
+  delete el.dataset.v;
+  if (versao >= 2) { el.textContent='vol'; el.title='O notebook muda o volume pelas teclas de volume (sem mostrar o nível)'; return; }
+  el.innerHTML='<a href="/notebook/musica.zip" title="Para o volume funcionar, baixe e rode de novo o instalar.bat do Leitor de música neste notebook">atualizar</a>';
 }
 function capa(id){
   if (id === capaAtual) return; capaAtual = id;
   const box = $('pCapaBox'); box.textContent = '';
   if (!id){ box.textContent = '🎵'; return; }
-  const img = new Image(); img.className = 'capa'; img.alt = ''; img.src = '/musica/capa?k='+k+'&v='+id;
+  const img = new Image(); img.className = 'capa'; img.alt = ''; img.src = '/musica/capa?v='+id;
   img.onerror = () => { box.textContent = '🎵'; }; box.appendChild(img);
 }
 document.querySelectorAll('#player .bt').forEach(b => b.addEventListener('click', () => {
-  fetch('/musica/comando?k='+k+'&c='+b.dataset.c, { method:'POST' }).catch(()=>{});
+  fetch('/musica/comando?c='+b.dataset.c, { method:'POST' }).catch(()=>{});
   if (b.dataset.c === 'tocar-pausar') $('pPP').textContent = $('pPP').textContent === '⏸' ? '▶' : '⏸'; // resposta na hora; o estado real chega em seguida
+  const el=$('pVol');
+  if (b.dataset.c.startsWith('volume-') && el.dataset.v){ const v=Math.max(0,Math.min(100,+el.dataset.v+(b.dataset.c==='volume-mais'?5:-5))); el.dataset.v=v; el.textContent=v+'%'; volumeMexidoEm=Date.now(); }
   setTimeout(atualizarPlayer, 1200); setTimeout(atualizarPlayer, 2500);
 }));
-// comandos de voz do modo música (s = frase sem acento, minúscula, já sem o "Vigia")
-// (mesmas frases do atalho Page Up, em musica.js)
-const MUS_INI='^\\W*(pode\\s+)?((a|o)\\s+)?((musica|faixa|cancao)\\s+)?';
-const MUS_FIM='(\\s+(pra|para|a|o|de|essa|esta|ai|logo|uma|musica|faixa|cancao|som|proxima|anterior|de novo|por favor|vigia))*\\W*$';
-const MUS_PROX=new RegExp(MUS_INI+'(passa|passar|pula|pular|avanca|avancar|troca|trocar|muda|mudar|proxima|seguinte|next)\\b'+MUS_FIM);
-const MUS_ANT=new RegExp(MUS_INI+'(volta|voltar|volte|anterior|retorna|retornar)\\b'+MUS_FIM);
-const MUS_PAUSA=new RegExp(MUS_INI+'(pausa|pause|pausar|para|parar)\\b'+MUS_FIM);
-const MUS_TOCA=new RegExp(MUS_INI+'(continua|continuar|despausa|despausar|toca|tocar|solta|soltar|play)\\b'+MUS_FIM);
-function comandoMusicaVoz(s, chamou){
-  if(!chamou && !/\b(musica|faixa|cancao)\b/.test(s)) return null;
-  if(MUS_PROX.test(s)) return 'proxima';
-  if(MUS_ANT.test(s)) return 'anterior';
-  if(MUS_PAUSA.test(s)) return 'pausar';
-  if(MUS_TOCA.test(s)) return 'tocar';
-  return null;
-}
 function executarMusicaVoz(mc){
   const tocando=$('pPP').textContent==='⏸';
-  const env=c=>fetch('/musica/comando?k='+k+'&c='+c,{method:'POST'}).catch(()=>{});
+  const env=c=>fetch('/musica/comando?c='+c,{method:'POST'}).catch(()=>{});
   if(mc==='proxima'){ env('proxima'); estado('⏭ Próxima música','cmd'); }
   else if(mc==='anterior'){
     // no Spotify, "anterior" com a faixa já andando só volta ao começo dela: aí manda duas vezes
@@ -977,6 +951,8 @@ function executarMusicaVoz(mc){
   }
   else if(mc==='pausar'){ if(tocando) env('tocar-pausar'); estado('⏸ Música pausada','cmd'); }
   else if(mc==='tocar'){ if(!tocando) env('tocar-pausar'); estado('▶ Tocando','cmd'); }
+  else if(mc==='aumentar'){ env('volume-mais'); env('volume-mais'); estado('🔊 Aumentando o volume','cmd'); }
+  else if(mc==='abaixar'){ env('volume-menos'); env('volume-menos'); estado('🔉 Abaixando o volume','cmd'); }
   setTimeout(()=>{ if(anima.modo==='cmd') estado('Esperando mensagens…'); },3000);
   setTimeout(atualizarPlayer,1200); setTimeout(atualizarPlayer,2500);
 }

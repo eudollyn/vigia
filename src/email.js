@@ -7,6 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config, DADOS } from './config.js';
 import { log, notificar } from './avisos.js';
+import { reconectarEm, definirLog } from './internet.js';
+import { idDoEmail } from './email-consulta.js';
+definirLog(log);
 
 const ESTADO = path.join(DADOS, 'email-estado.json');
 const lerEstado = () => { try { return JSON.parse(fs.readFileSync(ESTADO, 'utf8')); } catch { return {}; } };
@@ -54,6 +57,7 @@ export function iniciarEmail(aoChegar) {
           texto: textoDoEmail(m),
           anexos: (m.attachments || []).filter((a) => !a.related).map((a) => a.filename).filter(Boolean),
           automatico: ehAutomatico(m),
+          idEmail: idDoEmail('INBOX', cliente.mailbox?.uidValidity, msg.uid),
         });
       } catch (e) { log(`e-mail ${msg.uid}: erro ao ler (${e.message})`); }
     }
@@ -71,7 +75,7 @@ export function iniciarEmail(aoChegar) {
       if (reconectando) return; reconectando = true;
       const espera = Math.min(300, 5 * 2 ** Math.min(tentativas++, 6));
       log(`e-mail: conexão fechada, reconectando em ${espera}s`);
-      setTimeout(conectar, espera * 1000);
+      reconectarEm(conectar, espera * 1000, 'e-mail'); // internet voltou antes? reconecta na hora
     };
     cliente.on('error', (e) => log(`e-mail: ${e.message}`));
     cliente.on('close', reconectar);

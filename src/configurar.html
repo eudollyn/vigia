@@ -409,27 +409,20 @@ kbd{font:600 13px "Inter Tight";padding:2px 8px;border-radius:7px;background:var
       <div id="ondePc">
         <h2>Pronto, não precisa fazer nada</h2>
         <p class="peq">Quando o Vigia ligar, a página abre sozinha no navegador. Clique em <b>Ativar som e microfone</b> uma vez e permita o microfone quando o navegador perguntar. Use o <b>Chrome</b> ou o <b>Edge</b>: os comandos de voz usam o reconhecimento de voz deles.</p>
-        <p class="peq">Se fechar a página sem querer, abra de novo por este endereço (ele também fica salvo em <kbd>dados/LINK-DA-PAGINA.txt</kbd>):</p>
+        <p class="peq">Se fechar a página sem querer, dê dois cliques em <b>GERAR-LINK-DA-PAGINA.bat</b> (pasta do Vigia): ele cria um link de uso único, que também fica em <kbd>dados/LINK-DA-PAGINA.txt</kbd>.</p>
         <div id="linkLocal"></div>
       </div>
 
       <div id="ondeOutro">
-        <h2>1. Abra este link no Chrome do outro aparelho</h2>
+        <p class="peq">Escolhendo esta opção, o Vigia aceita outros aparelhos da rede só por <b>https</b> (criptografado, com certificado próprio), e o microfone funciona sem mexer nas flags do Chrome. O endereço deste PC na rede:</p>
         <div id="linksNote"></div>
-        <h2>2. Libere o microfone (uma vez só)</h2>
-        <p class="peq">Fora deste PC o Chrome só libera microfone em sites seguros (https). Para a página do Vigia, faça assim no outro aparelho:</p>
         <ol class="passinhos">
-          <li><span>Abra:</span></li>
-        </ol>
-        <div class="copiar"><span>chrome://flags/#unsafely-treat-insecure-origin-as-secure</span><button class="btn peq" data-copiar="chrome://flags/#unsafely-treat-insecure-origin-as-secure">Copiar</button></div>
-        <ol class="passinhos" style="counter-reset:p 1">
-          <li><span>Mude para <b>Enabled</b> e cole na caixa o endereço deste PC:</span></li>
-        </ol>
-        <div id="origemNote"></div>
-        <ol class="passinhos" style="counter-reset:p 2">
-          <li><span>Clique em <b>Relaunch</b>, abra o link do passo 1 e clique em <b>Ativar som e microfone</b>.</span></li>
+          <li><span>Com o Vigia ligado, abra a página <b>neste PC</b> (GERAR-LINK-DA-PAGINA.bat) e vá em <b>⚙ Configurações → Acesso de outros aparelhos → Gerar link de uso único</b>.</span></li>
+          <li><span>Abra o link de rede no Chrome do outro aparelho (vale 60 min e uma vez só; gerar outro cancela o anterior).</span></li>
+          <li><span>Na primeira vez o Chrome avisa do certificado próprio: <b>Avançado → Continuar</b>. Depois clique em <b>Ativar som e microfone</b>.</span></li>
           <li><span>Se o Windows deste PC perguntar, permita o <b>Node.js</b> na rede privada.</span></li>
         </ol>
+        <div id="origemNote" hidden></div>
         <div class="dica" style="margin-top:18px">💤 <b>Bônus:</b> com um notebook, dá até para <b>ligar o PC</b> quando você abrir a tampa (Wake-on-LAN). Veja "Ligar o PC abrindo o notebook" no README.</div>
       </div>
 
@@ -557,6 +550,7 @@ function coletar() {
   for (const c of $$('[data-chips]')) V[c.dataset.chips] = lerChips(c).join(c.dataset.sep);
   V.SAIDA_VOZ = $('#SAIDA_VOZ').value; V.MICROFONE_ORIGEM = $('#MICROFONE_ORIGEM').value;
   V.ABRIR_PAGINA = $('input[name=ONDE]:checked')?.value === 'outro' ? '0' : '1';
+  if (V.ABRIR_PAGINA === '0' && !E.valores?.PAGINA_REDE) V.PAGINA_REDE = 'https'; // outro aparelho: rede só com criptografia
 }
 
 /* ---------- voz (prévia) ---------- */
@@ -806,9 +800,9 @@ const mostrarOnde = () => { const pc = $('input[name=ONDE]:checked')?.value !== 
 $$('input[name=ONDE]').forEach((r) => r.onchange = mostrarOnde);
 function mostrarNotebook() {
   const local = E.pagina?.local || '';
-  $('#linkLocal').innerHTML = local ? `<div class="copiar"><span>${esc(local)}</span><button class="btn peq" data-copiar="${esc(local)}">Copiar</button></div><p class="peq">Esse link tem uma chave secreta. Não compartilhe.</p>` : '';
+  $('#linkLocal').innerHTML = local ? `<div class="copiar"><span>${esc(local)}</span><button class="btn peq" data-copiar="${esc(local)}">Copiar</button></div><p class="peq">Sem sessão, a página pede um link de uso único (veja acima).</p>` : '';
   const links = E.pagina?.rede || [];
-  $('#linksNote').innerHTML = links.length ? links.map((l) => `<div class="copiar"><span>${esc(l)}</span><button class="btn peq" data-copiar="${esc(l)}">Copiar</button></div>`).join('') + '<p class="peq">Esse link tem uma chave secreta: só quem tem o link acessa. Não compartilhe.</p>'
+  $('#linksNote').innerHTML = links.length ? links.map((l) => `<div class="copiar"><span>${esc(l)}</span><button class="btn peq" data-copiar="${esc(l)}">Copiar</button></div>`).join('') + '<p class="peq">Esse é só o endereço: para entrar, use o link de uso único (passos abaixo).</p>'
     : '<div class="dica aviso">Não achei a rede local deste PC. Conecte o PC ao Wi-Fi ou cabo e abra o assistente de novo.</div>';
   $('#origemNote').innerHTML = links.map((l) => { const o = l.split('/?')[0]; return `<div class="copiar"><span>${esc(o)}</span><button class="btn peq" data-copiar="${esc(o)}">Copiar</button></div>`; }).join('');
 }

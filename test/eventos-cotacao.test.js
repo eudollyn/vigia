@@ -60,7 +60,7 @@ async function montarRaiz(t, preparar) {
   await mkdir(src);
   await writeFile(path.join(raiz, 'package.json'), '{"type":"module"}');
   await symlink(path.join(RAIZ_REPO, 'node_modules'), path.join(raiz, 'node_modules'), 'junction');
-  for (const nome of ['conector-gpt.js', 'config.js', 'whatsapp-banco.js', 'ferramentas-whatsapp.js', 'eventos-cotacao.js']) {
+  for (const nome of ['conector-gpt.js', 'config.js', 'whatsapp-banco.js', 'ferramentas-whatsapp.js', 'eventos-cotacao.js', 'email-consulta.js']) {
     await cp(path.join(RAIZ_REPO, 'src', nome), path.join(src, nome));
   }
   await writeFile(path.join(src, 'avisos.js'), 'export const log = console.log, dizer = () => {}, naFila = async () => {}, notificar = () => {};');
@@ -115,7 +115,7 @@ async function montarRaiz(t, preparar) {
       for (let i; (i = buf.indexOf('\\n')) >= 0;) {
         const cmd = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
         try {
-          if (cmd.msg) await ev.cotacaoRecebida(cmd.msg);
+          if (cmd.msg) { await ev.cotacaoRecebida(cmd.msg); ev.emailRecebido(cmd.msg); }
           if (cmd.reenviar) await ev.reenviar(cmd.reenviar);
           await ev.processarFila();
           console.log('FEITO ' + cmd.n);
@@ -172,7 +172,7 @@ test('Dot assina, recebe só cotação da AMS e busca o conteúdo pelo id; reenv
   assert.equal(envioInit.result.capabilities.events, undefined);
   assert.equal((await v.rpc('events/list', {}, v.envio)).error.code, -32601); // endereço de envio não tem eventos
   const lista = await v.rpc('events/list', {});
-  assert.deepEqual(lista.result.events.map((e) => e.name), ['vigia.cotacao.recebida', 'vigia.cotacao.enviada']);
+  assert.deepEqual(lista.result.events.map((e) => e.name), ['vigia.cotacao.recebida', 'vigia.email.recebido', 'vigia.cotacao.enviada', 'vigia.cotacao.conferir_prazos', 'vigia.cotacao.cobrar']);
   assert.deepEqual(lista.result.events[0].payloadSchema.required, ['canal', 'id_cotacao']);
 
   const sub = await v.rpc('events/subscribe', assinatura);
@@ -289,7 +289,7 @@ test('cotação ENVIADA com sucesso avisa o Dot (coluna O); saudação, falha e 
   const dot = await iniciarDot(t);
   const v = await iniciarVigia(t, await montarRaiz(t), dot);
   const lista = await v.rpc('events/list', {});
-  assert.deepEqual(lista.result.events.map((e) => e.name).sort(), ['vigia.cotacao.enviada', 'vigia.cotacao.recebida']);
+  assert.deepEqual(lista.result.events.map((e) => e.name).sort(), ['vigia.cotacao.cobrar', 'vigia.cotacao.conferir_prazos', 'vigia.cotacao.enviada', 'vigia.cotacao.recebida', 'vigia.email.recebido']);
   const sub = await v.rpc('events/subscribe', { ...assinatura, name: 'vigia.cotacao.enviada' });
   assert.match(sub.result.id, /^sub_/);
   const envios = () => dot.recebidos.filter((r) => r.corpo.name === 'vigia.cotacao.enviada');
@@ -384,5 +384,56 @@ test('fila e assinatura gravadas pela versão anterior continuam sendo entregues
   assert.equal(dot.recebidos[0].corpo.name, 'vigia.cotacao.recebida');
   assert.deepEqual(dot.recebidos[0].corpo.data, { canal: 'email', id_cotacao: 'cot_legado00000000000000000000' });
   assert.ok(dot.recebidos[0].assinaturaOk);
-  assert.equal((await v.rpc('events/list', {})).result.events.length, 2);
+  assert.equal((await v.rpc('events/list', {})).result.events.length, 5);
+});
+
+test('envio feito com a assinatura vencida fica guardado e vai ao Dot quando ele assina de novo (uma vez, mesmo id)', async (t) => {
+  const dot = await iniciarDot(t);
+  const v = await iniciarVigia(t, await montarRaiz(t), dot);
+  const envios = () => dot.recebidos.filter((r) => r.corpo.name === 'vigia.cotacao.enviada');
+  // sem assinatura de "enviada" (venceu): o envio sai, o aviso fica guardado e o ChatGPT é avisado disso
+  const r = await v.enviar('enviar_email', { para: 'vendas@fornecedor.test', assunto: 'Solicitação de cotação – Evento 319442', mensagem: 'Segue pedido (FICTICIO).',
+    numero_evento: '319442', referencia_item: 'Item 1', tipo_fornecedor: 'fornecedor', nome_fornecedor: 'Fornecedor Fictício' });
+  assert.equal(r.structuredContent.enviado, true);
+  assert.match(r.structuredContent.dot, /não está assinado.*guardado.*assinar de novo.*não reenvie/s);
+  await v.comando({});
+  assert.equal(envios().length, 0);
+  // o Dot assina de novo: o aviso guardado é entregue, com os dados originais
+  await v.rpc('events/subscribe', { ...assinatura, name: 'vigia.cotacao.enviada' });
+  await v.comando({});
+  assert.equal(envios().length, 1);
+  const e = envios()[0];
+  assert.equal(e.corpo.data.numero_evento, '319442');
+  assert.equal(e.corpo.data.coluna_o, 'COTANDO C/ FORNECEDOR');
+  assert.match(v.logs(), /1 cotação\(ões\) enviada\(s\) sem entrega → de novo na fila/);
+  // renovação seguinte e o relógio da fila não entregam de novo o que já foi entregue
+  await v.rpc('events/subscribe', { ...assinatura, name: 'vigia.cotacao.enviada' });
+  await v.comando({});
+  assert.equal(envios().length, 1);
+  // nenhum e-mail a mais saiu
+  assert.equal((v.logs().match(/ENVIO_EMAIL/g) || []).length, 1);
+});
+
+test('todo e-mail novo vira vigia.email.recebido (exceto automático), sem duplicar, e o guardado vai quando o Dot assina', async (t) => {
+  const dot = await iniciarDot(t);
+  const v = await iniciarVigia(t, await montarRaiz(t), dot);
+  const emails = () => dot.recebidos.filter((r) => r.corpo.name === 'vigia.email.recebido');
+  const id = (uid) => 'eml_' + Buffer.from(JSON.stringify(['INBOX', '111', uid])).toString('base64url');
+  // antes da assinatura: fica guardado
+  await v.comando({ msg: { canal: 'email', endereco: 'a@cliente.test', assunto: 'Pedido', texto: 'oi', messageId: '<e1@c.test>', idEmail: id(1), anexos: ['a.pdf'] } });
+  assert.equal(emails().length, 0);
+  await v.rpc('events/subscribe', { ...assinatura, name: 'vigia.email.recebido' });
+  await v.comando({});
+  assert.equal(emails().length, 1);
+  assert.deepEqual(Object.keys(emails()[0].corpo.data).sort(), ['canal', 'id_email', 'recebido_em', 'tem_anexos']);
+  assert.equal(emails()[0].corpo.data.id_email, id(1));
+  assert.equal(emails()[0].corpo.data.tem_anexos, true);
+  // novo e-mail: na hora; repetido e automático: nada
+  await v.comando({ msg: { canal: 'email', endereco: 'b@cliente.test', assunto: 'Dúvida', texto: 'x', messageId: '<e2@c.test>', idEmail: id(2) } });
+  await v.comando({ msg: { canal: 'email', endereco: 'b@cliente.test', assunto: 'Dúvida', texto: 'x', messageId: '<e2@c.test>', idEmail: id(2) } });
+  await v.comando({ msg: { canal: 'email', endereco: 'news@loja.test', assunto: 'Promo', texto: 'x', messageId: '<n@l.test>', idEmail: id(3), automatico: true } });
+  await v.comando({ msg: { canal: 'whatsapp', jid: '5531000000002@s.whatsapp.net', texto: 'oi', msgIds: ['W1'] } });
+  await v.comando({});
+  assert.deepEqual(emails().map((e) => e.corpo.data.id_email), [id(1), id(2)]);
+  assert.doesNotMatch(v.logs(), /whsec_/);
 });

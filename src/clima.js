@@ -1,3 +1,4 @@
+// Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // Previsão do tempo para o bom dia (Open-Meteo: grátis, sem chave). Só a cidade vai na consulta.
 import { config } from './config.js';
 

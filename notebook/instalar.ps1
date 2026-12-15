@@ -5,21 +5,35 @@ $origem  = Split-Path -Parent $MyInvocation.MyCommand.Path
 $destino = Join-Path $env:LOCALAPPDATA 'VigiaLigarPC'
 New-Item -ItemType Directory -Force $destino | Out-Null
 Copy-Item (Join-Path $origem 'ligar-pc.ps1') $destino -Force
+Copy-Item (Join-Path $origem 'abrir-vigia.ps1') $destino -Force
+Unblock-File (Join-Path $destino 'abrir-vigia.ps1') -ErrorAction SilentlyContinue
+# HTTPS da página com certificado próprio do PC: confiar nele (só para o seu usuário) evita o aviso do navegador.
+# O certificado vale só para o endereço do PC e não pode assinar outros sites.
+$cer = Join-Path $origem 'vigia-pagina.cer'
+if (Test-Path -LiteralPath $cer) {
+  Write-Host ''
+  Write-Host 'A página do Vigia usa HTTPS com um certificado próprio do seu PC.'
+  $c = Read-Host 'Confiar nesse certificado neste notebook (o Windows vai pedir confirmação)? S/N'
+  if ($c -match '^[sS]') {
+    try { Import-Certificate -FilePath $cer -CertStoreLocation Cert:\CurrentUser\Root | Out-Null; Write-Host 'Certificado instalado.' -ForegroundColor Green }
+    catch { Write-Host "Não instalou o certificado ($($_.Exception.Message)). No navegador, use Avançado > Continuar uma vez." }
+  } else { Write-Host 'Sem problema: no navegador, use Avançado > Continuar na primeira vez.' }
+}
 Copy-Item (Join-Path $origem '*.wav') $destino -Force -ErrorAction SilentlyContinue  # falas com a voz do Vigia
 # Identidade visual: o ZIP distribuido pelo Vigia inclui o icone.
 $icoOrigem = Join-Path $origem 'vigia.ico'
 $icoDestino = Join-Path $destino 'vigia.ico'
 if (Test-Path -LiteralPath $icoOrigem) {
   Copy-Item -LiteralPath $icoOrigem -Destination $icoDestino -Force
-  $linkVigia = '{{LINK}}'
-  if ($linkVigia -match '^https?://') {
+  $abrirVigia = Join-Path $destino 'abrir-vigia.ps1'
+  if (Test-Path -LiteralPath $abrirVigia) {
     $ws = New-Object -ComObject WScript.Shell
     $pastas = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))
     foreach ($pastaAtalho in $pastas) {
       if (-not $pastaAtalho -or -not (Test-Path -LiteralPath $pastaAtalho)) { continue }
       $atalho = $ws.CreateShortcut((Join-Path $pastaAtalho 'Vigia.lnk'))
-      $atalho.TargetPath = Join-Path $env:WINDIR 'explorer.exe'
-      $atalho.Arguments = '"' + $linkVigia + '"'
+      $atalho.TargetPath = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+      $atalho.Arguments = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $abrirVigia + '"'
       $atalho.IconLocation = $icoDestino + ',0'
       $atalho.Description = 'Abrir Vigia'
       $atalho.Save()

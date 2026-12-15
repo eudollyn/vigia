@@ -1,3 +1,4 @@
+// Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // Testes do banco de mensagens e das ferramentas de consulta (dados fictícios, banco em memória).
 import test from 'node:test';
 import assert from 'node:assert/strict';

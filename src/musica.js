@@ -9,9 +9,10 @@ import { spawnSync } from 'node:child_process';
 import { config, DADOS, RAIZ } from './config.js';
 import { placaLocal } from './ligar-pc.js';
 import { chaveFaixa, letrasDaFaixa } from './letras.js';
+import { comandoMusicaVoz } from './rotas-voz.js';
 
 const MODELOS = path.join(RAIZ, 'notebook-musica');
-const COMANDOS = new Set(['tocar-pausar', 'proxima', 'anterior']);
+const COMANDOS = new Set(['tocar-pausar', 'proxima', 'anterior', 'volume-mais', 'volume-menos']);
 let atual = { ativo: false };
 let capa = null; // { id, tipo, dados: Buffer }
 let visto = 0;   // última vez que o notebook mandou notícia
@@ -40,6 +41,9 @@ export function receberDoNotebook(r) {
     ativo: true, titulo: texto(r.titulo), artista: texto(r.artista), album: texto(r.album),
     app: /spotify/i.test(r.app || '') ? 'Spotify' : texto(r.app, 80), tocando: Boolean(r.tocando), posicao, duracao, velocidade,
   } : { ativo: false };
+  // volume do Windows do notebook (0–100); leitor antigo não manda: a página pede para atualizar
+  if (atual.ativo && Number.isInteger(r.volume) && r.volume >= 0 && r.volume <= 100) atual.volume = r.volume;
+  if (atual.ativo && Number.isInteger(r.versao)) atual.versao = r.versao; // leitor 2+: sabe mudar o volume (mesmo sem informar o nível)
   // capa: o notebook manda a imagem só quando o capaId dele é diferente do que devolvemos aqui
   const capaId = texto(r?.capaId, 100);
   if (!r?.ativo || !capaId) capa = null;
@@ -54,22 +58,14 @@ export function receberDoNotebook(r) {
 
 export function comandoMusica(c) {
   if (!COMANDOS.has(c)) return false;
-  if (fila.length < 5) fila.push(c);
+  if (fila.length < 10) fila.push(c);
   return true;
 }
 
 // Pelo atalho (Page Up) a frase já é um pedido ao Vigia: aceita "próxima", "volta", "pausa", "continua" (com ou sem "música").
-// Mesmas frases do modo música da página. q = minúscula, sem acento, sem o "Vigia".
-const INICIO = '^\\W*(pode\\s+)?((a|o)\\s+)?((musica|faixa|cancao)\\s+)?';
-const RESTO = '(\\s+(pra|para|a|o|de|essa|esta|ai|logo|uma|musica|faixa|cancao|som|proxima|anterior|de novo|por favor|vigia))*\\W*$';
-const FALAS = [
-  ['proxima', new RegExp(INICIO + '(passa|passar|pula|pular|avanca|avancar|troca|trocar|muda|mudar|proxima|seguinte|next)\\b' + RESTO)],
-  ['anterior', new RegExp(INICIO + '(volta|voltar|volte|anterior|retorna|retornar)\\b' + RESTO)],
-  ['pausar', new RegExp(INICIO + '(pausa|pause|pausar|para|parar)\\b' + RESTO)],
-  ['tocar', new RegExp(INICIO + '(continua|continuar|despausa|despausar|toca|tocar|solta|soltar|play)\\b' + RESTO)],
-];
+// Frases em src/rotas-voz.js (as mesmas da página). q = minúscula, sem acento, sem o "Vigia".
 export function comandoMusicaFalado(q) {
-  return FALAS.find(([, re]) => re.test(String(q || '')))?.[0] || null;
+  return comandoMusicaVoz(String(q || ''), true);
 }
 export function executarMusicaFalada(mc) {
   const m = estadoMusica();
@@ -77,10 +73,11 @@ export function executarMusicaFalada(mc) {
   else if (mc === 'anterior') { comandoMusica('anterior'); if ((m.posicao || 0) > 3) setTimeout(() => comandoMusica('anterior'), 1500); }
   else if (mc === 'pausar' && m.tocando) comandoMusica('tocar-pausar');
   else if (mc === 'tocar' && !m.tocando) comandoMusica('tocar-pausar');
+  else if (mc === 'aumentar' || mc === 'abaixar') { const c = mc === 'aumentar' ? 'volume-mais' : 'volume-menos'; comandoMusica(c); comandoMusica(c); } // falado: 10%
 }
 
-/** Rotas /musica/... (já com a chave conferida). Devolve true se tratou. */
-export function tratarMusica(req, res, url) {
+/** Rotas /musica/... (já com o acesso conferido). `notebook()` → dados para o instalador (null sem o modo rede). Devolve true se tratou. */
+export function tratarMusica(req, res, url, notebook = () => null) {
   if (!url.pathname.startsWith('/musica') && url.pathname !== '/notebook/musica.zip') return false;
   const json = (codigo, obj) => res.writeHead(codigo, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(obj));
   if (url.pathname === '/musica' && req.method === 'GET') { json(200, estadoMusica()); return true; }
@@ -109,7 +106,9 @@ export function tratarMusica(req, res, url) {
     return true;
   }
   if (url.pathname === '/notebook/musica.zip') {
-    const zip = montarLeitorMusica(url.searchParams.get('k'));
+    const info = notebook();
+    if (!info) { res.writeHead(409, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Ligue o acesso pela rede (Configurações > Página > PAGINA_REDE) e reinicie o Vigia antes de instalar no notebook.'); return true; }
+    const zip = montarLeitorMusica(info);
     if (!zip) { res.writeHead(500).end('Não consegui montar o instalador.'); return true; }
     res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="Vigia-Musica.zip"', 'Cache-Control': 'no-store' });
     fs.createReadStream(zip).pipe(res);
@@ -118,11 +117,12 @@ export function tratarMusica(req, res, url) {
   return false;
 }
 
-/** Gera dados/musica-notebook.zip com o endereço deste PC já preenchido. */
-export function montarLeitorMusica(chave) {
+/** Gera dados/musica-notebook.zip com o endereço deste PC já preenchido.
+ *  info = { chave, https, porta, impressao } (src/alto-falante.js acessoNotebook): a chave vai no cabeçalho, nunca na URL. */
+export function montarLeitorMusica(info) {
   const placa = placaLocal();
-  if (!placa || !chave) return null;
-  const valores = { IP: placa.ip, PORTA: String(config.altoFalantePorta), CHAVE: chave };
+  if (!placa || !info?.chave) return null;
+  const valores = { IP: placa.ip, PORTA: String(info.porta || config.altoFalantePorta), PROTOCOLO: info.https ? 'https' : 'http', CHAVE: info.chave, IMPRESSAO: info.impressao || '' };
   const pasta = path.join(DADOS, 'musica-notebook');
   fs.rmSync(pasta, { recursive: true, force: true });
   fs.mkdirSync(pasta, { recursive: true });

@@ -1,3 +1,4 @@
+// Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

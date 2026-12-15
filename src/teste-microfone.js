@@ -1,3 +1,4 @@
+// Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // npm run teste-microfone → fala "diga uma frase", grava e mostra o que entendeu.
 import { dizer, log } from './avisos.js';
 import { microfone, ouvir } from './microfone.js';

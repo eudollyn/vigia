@@ -88,10 +88,18 @@ async function escolherDestino(nome) {
   if (!nome) nome = soNome(await perguntar(dizer, 'Para quem?', 'contato', nomes));
   if (!nome) { await dizer('Não ouvi o nome. Cancelei.'); return null; }
   let r = buscarDestino(nome);
+  const falado = nome; // o que o reconhecimento entendeu primeiro (para aprender o apelido)
   if (r.tipo === 'nenhum') {
     nome = soNome(await perguntar(dizer, `Não achei ${nome}. Fala só o nome do contato.`, 'contato', nomes));
     r = nome ? buscarDestino(nome) : r;
   }
+  // aprende sozinho: da próxima vez o nome que ele entendeu errado já vai para o contato certo
+  const aprender = async (d) => {
+    const w = String(falado || '').trim().split(/\s+/);
+    if (d.grupo || !falado || w.length > 2 || tirarAcento(d.de).startsWith(tirarAcento(falado))) return;
+    try { const par = (await import('./memoria.js')).aprenderApelido(falado, limparNome(d.de)); if (par) log(`nomes: aprendi "${par[0]}" = ${par[1]}`); } catch {}
+  };
+  if (r.tipo === 'ok' && nome !== falado) await aprender(r.destino);
   if (r.tipo === 'nenhum') { await dizer('Não achei esse contato. Cancelei, não enviei nada.'); return null; }
   let destino = r.destino;
   if (r.tipo === 'varios') {
@@ -103,6 +111,7 @@ async function escolherDestino(nome) {
     if (i < 0 && resp) { const r2 = buscarDestino(resp); if (r2.tipo === 'ok') i = r.opcoes.findIndex((o) => o.jid === r2.destino.jid); }
     if (i < 0 || !r.opcoes[i]) { await dizer('Não entendi qual. Cancelei, não enviei nada.'); return null; }
     destino = r.opcoes[i];
+    await aprender(destino);
   }
   return { ...destino, privado: !destino.grupo && config.privados.some((p) => tirarAcento(destino.de).includes(tirarAcento(p))) };
 }
@@ -563,6 +572,7 @@ async function perguntarAoHistorico(t) {
     { const zap = await import('./whatsapp.js'); definirBancoWhatsApp(zap.bancoWhatsApp, zap.buscarDestino); }
     const r = await conversar(t, { log });
     log(`voz: assistente "${t}" (${r.via})${r.memorizado ? ` [memorizou: ${r.memorizado}]` : ''} → ${r.resposta}`);
+    if (r.acao) { await naFila(() => dizer(r.resposta)); return (await import('./alto-falante.js')).dispararComando(r.acao.c, r.acao.t); }
     if (r.via !== 'nenhuma') return naFila(() => dizer(r.resposta));
   } catch (err) { log(`assistente: ${err.message}`); }
   const { perguntarHistorico } = await import('./historico.js');
@@ -587,12 +597,11 @@ export async function conversarPorAtalho() {
       if (/^\W*(nada|obrigad[oa]|valeu|so isso|pode parar|tchau|cancela\w*)\W*$/i.test(frase.normalize('NFD').replace(/[̀-ͯ]/g, ''))) { await naFila(() => dizer('Beleza.')); break; }
       // comando dito no atalho ("responde o Dieguinho", "manda mensagem pro Bruno", "me lembra…"): vai para o comando
       const q = tirarAcento(frase).replace(/^\W*(ei\W+|oi\W+)?vigia\W*/, '');
-      const cmd = SUG_ESCOLHA.test(q) ? 'usar-sugestao'
-        : /^\W*(responda|responde|responder)\b/.test(q) ? 'responda-de'
-        : /^\W*(envia|envie|enviar|manda|mande|mandar|grava|grave)\b.{0,12}\baudio\b/.test(q) ? 'enviar-audio'
-        : /^\W*(envia|envie|enviar|manda|mande|mandar)\b.*\bmensage/.test(q) ? 'enviar'
-        : /^\W*(me\s+)?(lembra|lembre|lembrar|lembrete)\b|^\W*(quais|apaga|cancela)\b.{0,25}\blembretes?\b/.test(q) ? 'lembrete'
-        : /^\W*(cobra|cobre|cobrar)\b.{0,40}\b(evento|cota\w*|3\d{5})\b/.test(q) ? 'cobrar' : null;
+      // as MESMAS frases da página (src/rotas-voz.js); no atalho tudo vale como pedido ao Vigia
+      const { classificarFala } = await import('./rotas-voz.js');
+      let cmd = classificarFala(q, { chamou: true });
+      if (cmd === 'assistente' || cmd === 'perguntar') cmd = null; // pergunta: o assistente responde (e pode agir)
+      if (cmd === 'cancela') { await naFila(() => dizer('Beleza.')); break; }
       // modo música no notebook: "próxima", "volta a música", "pausa", "continua"
       const mus = await import('./musica.js');
       const mc = mus.estadoMusica().ativo ? mus.comandoMusicaFalado(q) : null;
@@ -600,6 +609,8 @@ export async function conversarPorAtalho() {
       if (cmd) { log(`voz: atalho → comando ${cmd} ("${frase}")`); (await import('./alto-falante.js')).dispararComando(cmd, frase); break; }
       const r = await conversar(frase, { log });
       log(`voz: assistente (atalho) "${frase}" (${r.via}) → ${r.resposta}`);
+      // o assistente pediu uma ação que precisa da sua conferência (ex.: preparar mensagem): fala e segue para ela
+      if (r.acao) { await naFila(() => dizer(r.resposta)); (await import('./alto-falante.js')).dispararComando(r.acao.c, r.acao.t); break; }
       // depois da resposta, o microfone fica aberto para você continuar o assunto; silêncio encerra
       frase = await naFila(() => perguntar(dizer, r.resposta, 'assistente'));
     }
@@ -619,6 +630,14 @@ async function repetir() {
 // e passa pela conferência de sempre (lê de volta, só envia com "pode"). E-mail: orienta a pedir ao ChatGPT.
 async function cobrarEvento(t) {
   const C = await import('./cotacoes-voz.js');
+  // sem número do evento, logo depois do aviso da manhã ("pode cobrar"): o Dot cobra o que foi oferecido
+  if (!/\b3\d{5}\b/.test(t)) {
+    const V = await import('./cobranca-vale.js');
+    const of = V.ofertaAtiva();
+    if (of) return naFila(() => dizer(V.autorizar(of.itens)));
+    // "cobra" sozinho, sem aviso recente: não sai cobrando todo mundo
+    if (!/\b(evento|cota\w*|fornecedor\w*)\b/i.test(tirarAcento(t))) return naFila(() => dizer('Não tem cobrança oferecida agora. Diga: cobra o evento, e o número.'));
+  }
   const lista = C.paraCobrar(t);
   if (!lista.length) return naFila(() => dizer(/\b3\d{5}\b/.test(t) ? 'Esse evento não tem pedido sem resposta nos últimos 15 dias.' : 'Diga o número do evento. Por exemplo: cobra o evento 300123.'));
   const zap = lista.filter((x) => x.canal === 'whatsapp');
@@ -701,7 +720,13 @@ export async function criarLembreteFalado(t, item) {
       return `${resto ? resto + ' ' : ''}${sobre}${conteudo ? ': ' + conteudo : ''}`;
     };
   }
-  const r = await criarLembrete(t, ajustar);
+  let r = await criarLembrete(t, ajustar);
+  // "Vigia, me lembra disso" sem horário: usa o dia e a hora que estão na própria mensagem ("reunião amanhã às 15h")
+  if (!r.ok && r.motivo === 'sem-hora' && item) {
+    const { acharCompromisso } = await import('./lembretes.js');
+    const exp = acharCompromisso(item.texto || item.resumo);
+    if (exp) { log(`lembrete: horário tirado da mensagem ("${exp}")`); r = await criarLembrete(`${t} ${exp}`, ajustar); }
+  }
   if (r.ok) {
     const quando = quandoFalado(r.lembrete.quando);
     const rep = r.lembrete.repetir ? ` E repito ${(await import('./lembretes.js')).falarRepeticao(r.lembrete.repetir)}.` : '';
@@ -763,6 +788,28 @@ export function iniciarComandos(af) {
     if (c === 'cancela') return cancelar();
     if (c === 'responda' && config.responderVoz) return responder(t);
   });
+
+  // Quem está esperando resposta: em dias úteis, às 11h e às 16h (LEMBRAR_PENDENCIAS=11,16; 0 desliga), avisa quem
+  // mandou mensagem há mais de 3 horas e ainda não teve resposta (some quando você responde, até pelo celular).
+  const horasPend = (process.env.LEMBRAR_PENDENCIAS ?? '11,16').split(',').map((x) => Number(x.trim())).filter((h) => Number.isInteger(h) && h >= 1 && h <= 23);
+  const jaAvisou = new Set();
+  if (process.env.LEMBRAR_PENDENCIAS !== '0') setInterval(async () => {
+    const d = new Date(), dia = d.getDay(), h = d.getHours();
+    if (dia === 0 || dia === 6 || !horasPend.includes(h) || d.getMinutes() > 10) return;
+    const chave = `${d.toDateString()} ${h}`;
+    if (jaAvisou.has(chave)) return;
+    jaAvisou.add(chave);
+    try {
+      const { whatsSemResposta } = await import('./pendencias.js');
+      const nomes = [...new Set(whatsSemResposta(180).map((p) => limparNome(p.nome)).filter(Boolean))];
+      if (!nomes.length) return;
+      const juntar = (l) => (l.length <= 1 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}`);
+      const frase = nomes.length === 1 ? `${nomes[0]} está esperando sua resposta no WhatsApp.`
+        : `${nomes.length} pessoas esperando sua resposta no WhatsApp: ${juntar(nomes.slice(0, 4))}${nomes.length > 4 ? ` e mais ${nomes.length - 4}` : ''}.`;
+      log(`pendências: ${frase}`);
+      (await import('./avisos.js')).falar(frase);
+    } catch (e) { log(`pendências: ${e.message}`); }
+  }, 60_000).unref?.();
 
   // Bom dia: na primeira vez do dia em que o notebook conecta na página (assim você ouve)
   const ARQ = path.join(DADOS, 'ultima-saudacao.txt');

@@ -1,3 +1,4 @@
+// Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // Vigia de mensagens: WhatsApp + e-mail → resumo pelo Claude → notificação do Windows + voz.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,17 +24,27 @@ process.on('uncaughtException', (e) => log(`erro não tratado: ${e?.message || e
 const dominioProprio = (config.email.usuario.split('@')[1] || '').toLowerCase();
 const mesmoDominio = (end) => Boolean(dominioProprio && String(end || '').toLowerCase().endsWith('@' + dominioProprio));
 
+// resumo pela IA com no máximo 10 s; o relógio é desligado quando a IA responde (antes ele ficava ligado e
+// registrava "demorou mais de 10 s" até quando o resumo tinha chegado em 1 s)
+function resumoComPrazo(msg) {
+  let t;
+  const prazo = new Promise((ok) => { t = setTimeout(() => { log('resumo: IA demorou mais de 10 s, aviso sem esperar'); ok(resumoSimples(msg)); }, 10_000); });
+  return Promise.race([resumir(msg).finally(() => clearTimeout(t)), prazo]);
+}
+
 async function aoChegar(msg) {
   // gatilho Vigia → Dot (só respostas de cotação da AMS, só com o Dot assinado): à parte, não atrasa nem muda o aviso
-  if (config.gpt) import('./eventos-cotacao.js').then((m) => m.cotacaoRecebida(msg)).catch((e) => log(`Dot: gatilho falhou (${e.message})`));
+  if (config.gpt) import('./eventos-cotacao.js').then((m) => { m.cotacaoRecebida(msg); m.emailRecebido(msg); }).catch((e) => log(`Dot: gatilho falhou (${e.message})`));
   // Regra: só os nomes de BAIXA_PRIORIDADE (ex.: grupo de promoções) ficam em baixa; todo o resto avisa e fala.
   const nome = `${msg.grupo || ''} ${msg.de || ''} ${msg.endereco || ''}`.toLowerCase();
   const ehBaixa = config.baixaPrioridade.some((b) => nome.includes(b));
   // Baixa prioridade nunca é falada: não gasta a cota da IA com ela (resumo simples basta para o resumo de hora em hora)
   // recuperadas de grupo (de quando o Vigia estava fora) também não gastam a IA: podem ser muitas de uma vez
   // resumo pela IA: no máximo 10 s (com o Gemini sobrecarregado ele tenta vários modelos e o aviso atrasava minutos)
-  const r = ehBaixa || (msg.atrasada && msg.grupo) ? resumoSimples(msg)
-    : await Promise.race([resumir(msg), new Promise((ok) => setTimeout(() => { log('resumo: IA demorou mais de 10 s, aviso sem esperar'); ok(resumoSimples(msg)); }, 10_000))]);
+  // áudios longos do WhatsApp já chegam resumidos (pontos mais importantes primeiro: resumo-audios.js)
+  const r = msg.resumoPronto ? { ...msg.resumoPronto }
+    : ehBaixa || (msg.atrasada && msg.grupo) ? resumoSimples(msg)
+    : await resumoComPrazo(msg);
   if (ehBaixa) r.prioridade = 'baixa';
   // E-mail de newsletter/anúncio: não avisa nada (só fica no histórico). Exige as DUAS coisas: a IA achar que é
   // propaganda E o e-mail ter marca de envio em massa (Precedence: bulk, noreply, mkt@...). E-mail do próprio domínio nunca.
@@ -46,8 +57,8 @@ async function aoChegar(msg) {
   if (msg.canal === 'email' && msg.anexos?.length) r.resumo += ` (anexo: ${msg.anexos.slice(0, 3).join(', ')})`;
   // Mensagem curta do WhatsApp: fala as PALAVRAS EXATAS da pessoa (a IA reescrevia "faz o L" como "fazendo o L")
   const literal = falaLiteral(msg);
-  if (literal) r.fala = literal;
-  await avisar({ ...msg, ...r, textoOriginal: undefined });
+  if (literal && !msg.resumoPronto) r.fala = literal;
+  await avisar({ ...msg, ...r, resumoPronto: undefined, textoOriginal: undefined });
 }
 
 const LIMITE_LITERAL = 30; // palavras

@@ -9,7 +9,26 @@ $MAC       = '{{MAC}}'
 $IP_PC     = '{{IP}}'
 $PORTA     = {{PORTA}}
 $BROADCAST = '{{BROADCAST}}'
-$LINK      = '{{LINK}}'
+# acesso ao Vigia: a chave vai no cabeçalho X-Vigia-Chave (nunca na URL). Com HTTPS, só aceita o certificado
+# cuja chave pública é a do PC do Vigia (fixada abaixo), mesmo sendo um certificado próprio.
+$BASE  = '{{PROTOCOLO}}://{{IP}}:{{PORTA}}'
+$CHAVE = '{{CHAVE}}'
+$FIXA  = '{{IMPRESSAO}}'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+# validador em C# (um scriptblock como callback falha às vezes no PowerShell 5.1: roda em outra thread sem runspace)
+if ($FIXA -and -not ('VigiaFixa' -as [type])) {
+  Add-Type -TypeDefinition @'
+using System; using System.Net; using System.Net.Security; using System.Security.Cryptography.X509Certificates;
+public static class VigiaFixa {
+  static string chave;
+  static bool Conferir(object o, X509Certificate c, X509Chain cadeia, SslPolicyErrors erros) {
+    return c != null && string.Equals(c.GetPublicKeyString(), chave, StringComparison.OrdinalIgnoreCase);
+  }
+  public static void Ligar(string k) { chave = k; ServicePointManager.ServerCertificateValidationCallback = Conferir; }
+}
+'@
+}
+if ($FIXA) { [VigiaFixa]::Ligar($FIXA) }
 
 $pasta  = Split-Path -Parent $MyInvocation.MyCommand.Path
 $logArq = Join-Path $pasta 'ligar-pc.log'
@@ -86,10 +105,12 @@ try {
 
   # dá tempo de o Vigia iniciar; se a página do Vigia não estiver aberta neste notebook, abre
   Start-Sleep 30
+  # abre pelo abrir-vigia.ps1: ele pede ao Vigia um link de uso único (a chave fica no cabeçalho, fora do navegador)
+  $abrir = Join-Path $pasta 'abrir-vigia.ps1'
   try {
-    $status = Invoke-RestMethod ($LINK -replace '/\?k=', '/status?k=') -TimeoutSec 5
-    if ($status.notebooks -lt 1) { Log 'Abrindo a página do Vigia.'; Start-Process $LINK }
-  } catch { Log 'Vigia ainda não respondeu; abrindo a página.'; Start-Process $LINK }
+    $status = Invoke-RestMethod "$BASE/status" -Headers @{ 'X-Vigia-Chave' = $CHAVE } -TimeoutSec 5
+    if ($status.notebooks -lt 1) { Log 'Abrindo a página do Vigia.'; & $abrir }
+  } catch { Log "Vigia ainda não respondeu ($($_.Exception.Message)); abrindo a página."; & $abrir }
 } finally {
   $trava.ReleaseMutex()
 }

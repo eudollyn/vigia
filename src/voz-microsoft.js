@@ -1,3 +1,4 @@
+// Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // Voz neural da Microsoft (a mesma do "Ler em voz alta" do Edge). Grátis, sem chave.
 // Gera MP3 e converte para WAV com o ffmpeg (o Windows toca WAV sem programa extra).
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';

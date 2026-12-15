@@ -52,6 +52,21 @@ export function quandoFalado(ms) {
   return `${d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })}, ${hora}`;
 }
 
+/**
+ * Compromisso com horário dentro de uma MENSAGEM recebida ("reunião amanhã às 15h", "te ligo quinta 10:30",
+ * "entrega dia 12 às 9h") → o pedaço com dia e hora, para virar lembrete com "Vigia, me lembra disso". Ou null.
+ */
+export function acharCompromisso(texto) {
+  const s = String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const DIA = '(hoje|amanha|depois de amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo|dia \\d{1,2}(?:\\/\\d{1,2})?)';
+  const HORA = '(?:as|a partir das|ate as|por volta das)?\\s*(\\d{1,2})(?:(?::|h)(\\d{2})|\\s*(?:h|hs|horas)\\b)';
+  const comDia = new RegExp(`\\b${DIA}\\b(?:[^.?!\\d]{0,25}?)\\s${HORA}`).exec(s);
+  if (comDia && Number(comDia[2]) <= 23) return comDia[0].trim();
+  const soHora = new RegExp(`\\b(?:as|ate as|a partir das)\\s+(\\d{1,2})(?:(?::|h)(\\d{2})|\\s*(?:h|hs|horas)\\b)`).exec(s);
+  if (soHora && Number(soHora[1]) <= 23) return soHora[0].trim();
+  return null;
+}
+
 /** → { ok: true, lembrete } | { ok: false, motivo } */
 // "daqui a 20 minutos", "daqui a uma hora e meia", "em meia hora": calculado aqui, sem depender da IA
 const NUM = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12,

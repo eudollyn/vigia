@@ -1,3 +1,4 @@
+// Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // Pendências: conversas diretas do WhatsApp em que a última mensagem foi da outra pessoa
 // (some quando você responde, inclusive pelo celular) e e-mails de pessoas recebidos.
 import fs from 'node:fs';

@@ -1,6 +1,7 @@
 // Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // Leitor de WhatsApp (conexão tipo WhatsApp Web, via Baileys). SOMENTE LEITURA:
 // não envia mensagens, não marca como lido e não aparece "online".
+import { norm, pontuar, escolher } from './nomes.js';
 import makeWASocket, {
   useMultiFileAuthState, fetchLatestBaileysVersion, fetchLatestWaWebVersion, DisconnectReason, Browsers,
   normalizeMessageContent, getContentType, isJidGroup, isJidBroadcast, isJidStatusBroadcast, isJidNewsletter, jidNormalizedUser,
@@ -15,7 +16,10 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { config, DADOS, aplicarApelidos } from './config.js';
 import { log, notificar, registrarEnvio, registrarEnvioAudio, registrarEncaminhar, marcarConversa, conversaAtiva } from './avisos.js';
+import { reconectarEm, definirLog } from './internet.js';
+definirLog(log);
 import { transcrever } from './transcrever.js';
+import { esperaDoLote, prazoTranscricao, MAX_SEG_TRANSCREVER, precisaResumoDeAudio, resumirAudios } from './resumo-audios.js';
 import { recebeu, respondeu } from './pendencias.js';
 import { BancoWhatsApp, isoSP, telefoneDoJid } from './whatsapp-banco.js';
 import { criarPonteImoveis, GRUPO_IMOVEIS, INSTI_IMOVEIS } from './ponte-imoveis.js';
@@ -107,9 +111,12 @@ async function transcreverAudio(msg, descricao) {
     audiosRecentes.push(guardado);
     salvarAudioEmDisco(guardado);
     while (audiosRecentes.length > 20 || (audiosRecentes[0] && Date.now() - audiosRecentes[0].quando > 3600_000)) audiosRecentes.shift();
-    if (seg > 300) return descricao; // áudios de mais de 5 min: não transcreve na chegada (dá para tocar com "ouça o áudio")
-    // no máximo 12 s: com o Gemini sobrecarregado, o aviso não pode ficar esperando (dá para ouvir o original)
-    const fala = await Promise.race([transcrever(buf, [], tipo), new Promise((_, nao) => setTimeout(() => nao(new Error('demorou mais de 12 s')), 12_000))]);
+    if (seg > MAX_SEG_TRANSCREVER) return descricao; // áudio enorme (30+ min): não transcreve na chegada (dá para tocar com "ouça o áudio")
+    // curto: no máximo 12 s (o aviso não pode ficar esperando); longo: até 2 min, para vir a transcrição COMPLETA
+    const prazo = prazoTranscricao(seg);
+    let relogio;
+    const fala = await Promise.race([transcrever(buf, [], tipo), new Promise((_, nao) => { relogio = setTimeout(() => nao(new Error(`demorou mais de ${Math.round(prazo / 1000)} s`)), prazo); })])
+      .finally(() => clearTimeout(relogio));
     if (fala) { guardado.texto = fala; salvarAudioEmDisco(guardado); log(`WhatsApp: áudio de ${seg}s transcrito`); return `[mandou um áudio de ${seg} segundos dizendo:] ${fala}`; }
   } catch (e) { log(`WhatsApp: não consegui transcrever o áudio (${e.message})`); }
   return descricao;
@@ -189,34 +196,7 @@ export function ultimoAudio(jid) {
 
 // ---------- busca de contato/grupo pelo nome falado ("envia mensagem para Daniel") ----------
 const gruposTodos = {}; // jid → nome do grupo
-const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
-  .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-function lev(a, b) { // distância de edição (erros de transcrição: "tiago" ~ "thiago")
-  const m = a.length, n = b.length; if (!m || !n) return m || n;
-  let ant = Array.from({ length: n + 1 }, (_, j) => j);
-  for (let i = 1; i <= m; i++) { const at = [i]; for (let j = 1; j <= n; j++) at[j] = Math.min(ant[j] + 1, at[j - 1] + 1, ant[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); ant = at; }
-  return ant[n];
-}
-// "chave de som" em português: Thiago / Tiago / Thyago → "tiago"; Thalyta / Talita → "talita"
-const som = (w) => w.replace(/ph/g, 'f').replace(/h/g, '').replace(/y/g, 'i').replace(/w/g, 'v').replace(/k/g, 'c')
-  .replace(/qu/g, 'c').replace(/z/g, 's').replace(/(.)\1+/g, '$1');
-const parecido = (a, b) => a === b || som(a) === som(b) ||
-  (a.length >= 3 && b.length >= 3 && 1 - lev(som(a), som(b)) / Math.max(som(a).length, som(b).length) >= 0.75);
-function pontuar(q, nome) {
-  if (!q || !nome) return 0;
-  if (q === nome) return 100;
-  const pq = q.split(' '), pn = nome.split(' ');
-  const extra = Math.max(0, pn.length - pq.length) * 3; // "Thiago" vence "Thiago Oficina Mecânica"
-  if (som(q) === som(nome)) return 95;
-  if (nome.startsWith(q + ' ') || pn[0] === q) return 85 - extra;
-  if (pq.every((w) => pn.includes(w))) return 72 - extra;
-  if (pq.every((w) => pn.some((x) => som(x) === som(w)))) return 68 - extra;
-  if (pq.every((w) => pn.some((x) => parecido(w, x)))) return 55 - extra;
-  // começo do som: "Rafa" → "Rafael", "Gabi" → "Gabriela"
-  if (pq.length === 1 && som(q).length >= 3 && pn.some((x) => som(x).startsWith(som(q)))) return 60 - extra;
-  if (pq.length === 1 && q.length >= 4 && pn.some((x) => x.startsWith(q))) return 45 - extra;
-  return 0;
-}
+// nota do nome falado, "chave de som" e desempate: src/nomes.js (testável sem WhatsApp)
 /** Nomes conhecidos (para ajudar a transcrição a acertar a grafia). */
 /** Quantas das primeiras palavras formam o nome de um contato/grupo? ("grupo gato cachorro e elefante que hoje…" → 5).
  *  Escolhe o pedaço com a melhor nota; empate → o mais longo. null se nenhum pedaço parecer um nome. */
@@ -235,6 +215,15 @@ export function tamanhoDoNome(palavras) {
 export function nomesConhecidos() {
   return [...new Set([...Object.values(contatos).map((c) => c.name), ...Object.values(gruposTodos)].filter(Boolean))];
 }
+const contagens = new Map(); // jid → { n, ate }
+function contarMensagens(jid) {
+  const c = contagens.get(jid);
+  if (c && c.ate > Date.now()) return c.n;
+  let n = 0;
+  try { n = bancoWhatsApp()?.contarConversa(jid)?.n || 0; } catch {}
+  contagens.set(jid, { n, ate: Date.now() + 10 * 60_000 });
+  return n;
+}
 /** → { tipo: 'ok', destino } | { tipo: 'varios', opcoes: [destino...] } | { tipo: 'nenhum' } */
 export function buscarDestino(nomeFalado) {
   const q = norm(aplicarApelidos(nomeFalado)).replace(/^(o|a|os|as|grupo|grupo do|grupo da|contato)\s+/, '');
@@ -251,11 +240,8 @@ export function buscarDestino(nomeFalado) {
   for (const [jid, nome] of Object.entries(gruposTodos)) {
     const p = pontuar(q, norm(nome)); if (p) porNome.set('grupo:' + nome, { p, destino: { jid, de: nome, grupo: nome } });
   }
-  const lista = [...porNome.values()].sort((a, b) => b.p - a.p);
-  if (!lista.length) return { tipo: 'nenhum' };
-  const melhores = lista.filter((x) => x.p === lista[0].p);
-  if (melhores.length === 1) return { tipo: 'ok', destino: melhores[0].destino };
-  return { tipo: 'varios', opcoes: melhores.slice(0, 4).map((x) => x.destino) };
+  // notas parecidas: vence quem você conversa muito mais; se ainda ficar em dúvida, o Vigia pergunta qual
+  return escolher([...porNome.values()], contarMensagens);
 }
 
 // Mensagens RECEBIDAS (o original completo, últimas 30 por conversa), em disco: é o que o "encaminhe essa mensagem"
@@ -596,13 +582,25 @@ export function iniciarWhatsApp(aoChegar) {
     clearTimeout(b.t);
     // espera a pessoa parar de mandar (mensagens picadas viram um aviso só), mas no máximo 1 minuto
     // conversando com a pessoa agora? junta por pouco tempo (6 s) para a resposta chegar rápido
-    const agrupar = conversaAtiva(chave) ? Math.min(6000, config.agruparMs) : config.agruparMs;
-    const espera = Math.max(1000, Math.min(agrupar, b.inicio + 60_000 - Date.now()));
-    b.t = setTimeout(() => {
+    // áudios longos: espera 3 min de silêncio (até 20 min) para os áudios seguidos virarem UM resumo (resumo-audios.js)
+    const espera = esperaDoLote({ linhas: b.linhas, inicio: b.inicio, agruparMs: config.agruparMs, ativa: conversaAtiva(chave) });
+    b.t = setTimeout(async () => {
       buffers.delete(chave);
-      const texto = b.grupo ? b.linhas.map((l) => `${l.autor}: ${l.texto}`).join('\n') : b.linhas.map((l) => l.texto).join('\n');
-      const de = b.grupo ? [...new Set(b.linhas.map((l) => l.autor))].slice(0, 3).join(', ') : b.de;
-      aoChegar({ canal: 'whatsapp', jid: chave, de, grupo: b.grupo, texto, quantidade: b.linhas.length, ids: [...b.ids], ultimoTs: Math.max(0, ...b.linhas.map((l) => l.ts || 0)), msgIds: b.linhas.map((l) => l.msgId).filter(Boolean), ...(estaSilenciadaNoZap([...b.ids]) ? { silenciadaNoZap: true } : {}), ...(b.atrasada ? { atrasada: true } : {}) });
+      // transcrições longas podem terminar fora de ordem: arruma pela hora da mensagem
+      const linhas = [...b.linhas].sort((x, y) => (x.ts || 0) - (y.ts || 0));
+      const texto = b.grupo ? linhas.map((l) => `${l.autor}: ${l.texto}`).join('\n') : linhas.map((l) => l.texto).join('\n');
+      const de = b.grupo ? [...new Set(linhas.map((l) => l.autor))].slice(0, 3).join(', ') : b.de;
+      const msg = { canal: 'whatsapp', jid: chave, de, grupo: b.grupo, texto, quantidade: linhas.length, ids: [...b.ids], ultimoTs: Math.max(0, ...linhas.map((l) => l.ts || 0)), msgIds: linhas.map((l) => l.msgId).filter(Boolean), ...(estaSilenciadaNoZap([...b.ids]) ? { silenciadaNoZap: true } : {}), ...(b.atrasada ? { atrasada: true } : {}) };
+      // áudio(s) longo(s): resumo com os pontos mais importantes primeiro, lendo a transcrição inteira de todos
+      // (fora: grupos de baixa prioridade e grupos recuperados de quando o Vigia estava fora, como no resumo normal)
+      const nomeLote = `${b.grupo || ''} ${b.de || ''}`.toLowerCase();
+      if (precisaResumoDeAudio(msg) && !(b.atrasada && b.grupo) && !config.baixaPrioridade.some((n) => nomeLote.includes(n))) {
+        try {
+          const r = await resumirAudios({ de, grupo: b.grupo, linhas: linhas.map((l) => ({ texto: l.texto, ts: l.ts, autor: b.grupo ? l.autor : '' })) }, { log });
+          if (r) { msg.resumoPronto = { prioridade: r.prioridade, resumo: r.resumo, fala: r.fala }; log(`WhatsApp: ${r.pontos.length} pontos resumidos dos áudios de ${de}`); }
+        } catch (e) { log(`WhatsApp: resumo dos áudios falhou (${e.message}), vai o resumo normal`); }
+      }
+      aoChegar(msg);
     }, espera);
   }
 
@@ -778,7 +776,7 @@ export function iniciarWhatsApp(aoChegar) {
         const espera = codigo === DisconnectReason.restartRequired ? 1 : Math.min(300, 3 * 2 ** Math.min(tentativas++, 7));
         mudarConexao('reconectando', codigo ?? null); conexaoWa.reconexoes++;
         log(`WhatsApp: conexão caiu (${codigo ?? 'sem código'}), reconectando em ${espera}s`);
-        setTimeout(conectar, espera * 1000);
+        reconectarEm(conectar, espera * 1000, 'WhatsApp'); // internet voltou antes? reconecta na hora
       }
     });
 

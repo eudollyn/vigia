@@ -32,7 +32,7 @@ export function situacao({ dias = 15 } = {}) {
       ((mail && emailDe(c.endereco || c.de) === mail) || (fone && fimFone(c.conversa || c.jid || '') === fone)))
       // sem número do evento na resposta, mas do mesmo contato depois do envio
       || recebidas.find((c) => (c.recebidaEm || 0) >= em && ((mail && emailDe(c.endereco || c.de) === mail) || (fone && fimFone(c.conversa || c.jid || '') === fone)));
-    lista.push({ evento: String(d.numero_evento), fornecedor: d.nome_fornecedor || d.destinatario, canal: d.canal, destinatario: d.destinatario,
+    lista.push({ idEnvio: d.id_envio, assunto: e.assunto || null, cobranca: e.cobranca || null, evento: String(d.numero_evento), fornecedor: d.nome_fornecedor || d.destinatario, canal: d.canal, destinatario: d.destinatario,
       item: d.referencia_item || '', enviadoEm: em, respondida: Boolean(resposta), respostaEm: resposta?.recebidaEm || null });
   }
   return lista.sort((a, b) => a.enviadoEm - b.enviadoEm);

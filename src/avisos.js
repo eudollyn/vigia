@@ -143,7 +143,20 @@ export async function abrirLink(url) {
 // a última coisa falada, para o comando "repete"
 let ultimaFalaTexto = '';
 export const ultimaFala = () => ultimaFalaTexto;
+// "Nenhuma fala sem resposta": todo comando de voz tem que terminar em fala, escuta ou ação visível.
+// marcarAtividade() é chamado ao falar e ao abrir o microfone; vigiarResposta() confere depois de um tempo.
+let ultimaAtividade = 0;
+export const marcarAtividade = () => { ultimaAtividade = Date.now(); };
+export function vigiarResposta(rotulo, ms = 40_000) {
+  const desde = Date.now(), g = geracao;
+  setTimeout(() => {
+    if (ultimaAtividade >= desde || g !== geracao) return; // falou/ouviu algo, ou foi cancelado
+    log(`não consegui responder: ${rotulo} (nada aconteceu em ${Math.round(ms / 1000)} s)`);
+    naFila(() => dizer('Não consegui fazer isso agora. Tenta de novo.'));
+  }, ms).unref?.();
+}
 async function tocar(audio, texto) {
+  marcarAtividade();
   verificarCancelado();
   if (texto && !/^(cancelado\.?|vou repetir\.?)$/i.test(String(texto).trim())) ultimaFalaTexto = texto;
   const arq = await audio;
@@ -446,5 +459,10 @@ async function falarAtrasadas() {
 /** O que a voz lê quando você pede "leia". */
 export function textoParaLer(item) {
   const corpo = item.fala || item.resumo || 'sem texto';
-  return item.canal === 'email' && item.assunto ? `Assunto: ${item.assunto}. ${corpo}` : corpo;
+  const base = item.canal === 'email' && item.assunto ? `Assunto: ${item.assunto}. ${corpo}` : corpo;
+  // compromisso com horário na mensagem ("reunião amanhã às 15h"): oferece o lembrete (uma frase, no fim)
+  return compromissoNa(item) ? `${base} Se quiser, diga: Vigia, me lembra disso.` : base;
 }
+let acharCompromissoFn = null;
+import('./lembretes.js').then((L) => { acharCompromissoFn = L.acharCompromisso; }).catch(() => {});
+const compromissoNa = (item) => Boolean(acharCompromissoFn && !item.grupo && item.prioridade !== 'baixa' && acharCompromissoFn(`${item.texto || ''} ${item.resumo || ''}`));

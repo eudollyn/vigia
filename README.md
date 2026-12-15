@@ -40,7 +40,7 @@ Você responde **falando**, e nada sai sem a sua confirmação.
 | ☀️ | **Bom dia** | Saudação, data, previsão do tempo e quem ficou sem resposta no WhatsApp. |
 | 🌙 | **"Até amanhã"** | Desliga o PC em 15 s (diga "cancela" para desfazer). |
 | 💻 | **Página do Vigia** | Abre sozinha no navegador do PC: fala, ouve os comandos e mostra os avisos. Quer usar de outro aparelho (notebook, tablet)? Também dá. |
-| 🎵 | **Modo música** | Aceita só comandos de música ("Vigia, próxima", "volta a música", "pausa a música", "continua") e o "cancelar", aumenta a voz e adapta o microfone ao som da música. As letras sincronizadas vêm do LRCLIB e aceitam títulos com "Ao Vivo", "Remaster" ou "feat.". |
+| 🎵 | **Modo música** | Aceita só comandos de música ("Vigia, próxima", "volta a música", "pausa a música", "continua", "aumenta", "abaixa") e o "cancelar", aumenta a voz e adapta o microfone ao som da música. Com o Leitor de música no notebook, mostra a faixa, a letra sincronizada e controla o volume. As letras sincronizadas vêm do LRCLIB e aceitam títulos com "Ao Vivo", "Remaster" ou "feat.". |
 | 🔒 | **Contatos privados** | Para quem você escolher, ele diz só "Mensagem de Fulano", sem ler o conteúdo. |
 | 💬 | **Dá recados** | *"Fala pra Ana responder logo"* → manda *"Responde logo."*; *"avisa o Bruno que eu vou atrasar"* → *"Vou atrasar."* (confirma antes). |
 | ✏️ | **Edita antes de enviar** | Na confirmação: *"troca sete por oito"*, *"apaga a última frase"*, *"acrescenta beijos"*, *"dita de novo"*. Ou corrige digitando na caixa que aparece na página. |
@@ -132,19 +132,19 @@ Para mudar a configuração depois, rode o **`CONFIGURAR.bat`**. Para ligar o Vi
 É onde o Vigia **fala com você, ouve os comandos de voz e mostra os avisos**. Ela abre no navegador e funciona de dois jeitos:
 
 **Neste PC (padrão)**
-Não precisa fazer nada: quando o Vigia liga, a página abre sozinha no navegador (`ABRIR_PAGINA=1`). Clique em **Ativar som e microfone** e permita o microfone. Use o **Chrome** ou o **Edge**. Se fechar sem querer, o link fica em `dados/LINK-DA-PAGINA.txt` (algo como `http://localhost:8765/?k=chave-secreta`).
+Não precisa fazer nada: quando o Vigia liga, a página abre sozinha no navegador (`ABRIR_PAGINA=1`). Clique em **Ativar som e microfone** e permita o microfone. Use o **Chrome** ou o **Edge**. Se fechar sem querer, dê dois cliques em **GERAR-LINK-DA-PAGINA.bat**: ele cria um link novo de uso único (também gravado em `dados/LINK-DA-PAGINA.txt`). O link vira uma sessão salva no navegador (30 dias) e a chave nunca aparece no endereço.
 
 <details>
 <summary><b>Em outro aparelho (notebook, tablet) — opcional</b></summary>
 
-Útil quando o PC fica longe ou não tem caixa de som. Na configuração, escolha "Em outro aparelho" (`ABRIR_PAGINA=0`).
+Útil quando o PC fica longe ou não tem caixa de som. Por segurança, a página só responde ao próprio PC até você ligar o acesso pela rede.
 
-1. Abra no Chrome do outro aparelho (mesma rede Wi-Fi) o link de rede de `dados/LINK-DA-PAGINA.txt`, algo como `http://192.168.0.10:8765/?k=chave-secreta`.
-2. **Para liberar o microfone** (uma vez só), porque fora do próprio PC o Chrome só libera microfone em HTTPS:
-   - abra `chrome://flags/#unsafely-treat-insecure-origin-as-secure`;
-   - mude para **Enabled** e coloque o endereço do PC, por exemplo `http://192.168.0.10:8765`;
-   - clique em **Relaunch**.
-3. Se o Windows do PC perguntar, permita o **Node.js** na rede privada.
+1. Na página do PC, abra **⚙ Configurações → Página** e escolha `PAGINA_REDE = https` (outros aparelhos com criptografia e certificado próprio). Reinicie o Vigia. Ou, na configuração, escolha "Em outro aparelho" (`ABRIR_PAGINA=0`).
+2. Em **⚙ Configurações → Acesso de outros aparelhos**, clique em **Gerar link de uso único** e abra o link de rede (algo como `https://192.168.0.10:8766/entrar?t=…`) no Chrome do outro aparelho, na mesma rede. Ele vale por 60 minutos e uma vez só; gerar outro cancela o anterior.
+3. Na primeira vez o Chrome avisa do certificado próprio: **Avançado → Continuar**. Com HTTPS o microfone funciona sem nenhuma flag do Chrome.
+4. Se o Windows do PC perguntar, permita o **Node.js** na rede privada.
+
+Erros de chave são limitados (espera progressiva) e ficam no log sem a chave.
 </details>
 
 A página tem céu animado, uma esfera que reage à voz, cartões com os últimos avisos, os botões **Responder**, **🎵 Modo música** e **🌙 Até amanhã** (segure para confirmar).
@@ -211,8 +211,7 @@ ao desbloquear ou abrir a tampa, se o PC não responder, ele fala *"Ligando o PC
 **pacote mágico** de Wake-on-LAN. O PC liga, o Vigia inicia, a página do notebook reconecta e você ouve o bom dia.
 
 1. No PC: placa de rede com **Wake on Magic Packet** e **Shutdown Wake-On-LAN** ativados (Gerenciador de Dispositivos → placa de rede → Avançado) e Wake-on-LAN ligado na BIOS. O "até amanhã" já faz o desligamento completo.
-2. No notebook, com o Vigia ligado, baixe o instalador já preenchido com os dados do seu PC:
-   `http://IP-DO-PC:8765/notebook/ligar-pc.zip?k=sua-chave` (o mesmo link da página, trocando `/` por `/notebook/ligar-pc.zip`).
+2. No notebook, com a página do Vigia aberta (veja acima), baixe em **⚙ Configurações → Acesso de outros aparelhos** o instalador **Ligar o PC + atalho Vigia**, já preenchido com os dados do seu PC. O atalho **Vigia** da área de trabalho abre a página sozinho, com um link de uso único novo.
 3. Extraia e rode **instalar.bat** (não precisa ser administrador). Para remover: **desinstalar.bat**.
 
 O registro fica em `%LOCALAPPDATA%\VigiaLigarPC\ligar-pc.log`.
@@ -282,12 +281,15 @@ marcam nada como lido. O log registra só contagens, nunca o conteúdo das mensa
 | `SAUDACAO_NOME` | Como ela te chama | `Sr. João` |
 | `SILENCIO` | Horário sem voz (só notificação) | `22-7` |
 | `BAIXA_PRIORIDADE` | Grupos que só entram no resumo de hora em hora | `Promoções,Condomínio` |
-| `AGRUPAR_SEGUNDOS` | Junta mensagens picadas até a pessoa parar de mandar | `20` |
+| `AGRUPAR_SEGUNDOS` | Junta mensagens picadas até a pessoa parar de mandar | `3` |
 | `PAUSA_MESMA_PESSOA_MIN` | Minutos sem falar da mesma pessoa depois de um aviso | `5` |
 | `PRIVADOS` | Contatos cujo conteúdo não é lido em voz alta | `Mãe,Amor` |
 | `APELIDOS` | O que o reconhecimento de voz entende no lugar de um nome ("amorzinho" em vez de "Ana") | `amorzinho=Ana` |
 | `PRONUNCIA` | Como a voz fala certos nomes (só na fala) | `Thalyta=Talíta;Joao=João` |
 | `ABRIR_PAGINA` | Abre a página do Vigia neste PC ao ligar (0 = você usa em outro aparelho) | `1` |
+| `PAGINA_REDE` | Acesso de outros aparelhos: vazio = só este PC; `https` = rede com certificado próprio; `http` = rede sem criptografia (não recomendado) | `https` |
+| `PAGINA_HTTPS_PORTA` / `PAGINA_SESSAO_DIAS` / `PAGINA_LINK_MINUTOS` | Porta do HTTPS, dias de sessão de cada aparelho e validade do link de uso único | `8766` / `30` / `60` |
+| `COBRANCA_DIAS_ANTES` | Cotações sem resposta oferecidas para cobrança até N dias antes do prazo (exige o Dot) | `2` |
 | `SAIDA_VOZ` | Onde a voz toca (`notebook` = na página, onde ela estiver) | `notebook` · `pc` · `ambos` |
 | `ATALHO_CANCELAR` | Atalho de teclado que corta a fala (`0` = desligado) | `PageDown` · `Ctrl+Alt+End` |
 | `MICROFONE_ORIGEM` | De onde vem a sua voz (`notebook` = microfone da página) | `notebook` · `pc` |
@@ -345,13 +347,13 @@ A lista de arquivadas é lida a cada vez que o Vigia conecta (o log mostra *"N c
 <details>
 <summary><b>A página do Vigia não abre</b></summary>
 
-Neste PC: abra o link de `dados/LINK-DA-PAGINA.txt` com o Vigia ligado. Em outro aparelho: ele precisa estar na mesma rede do PC, e o **Node.js** precisa estar liberado no Firewall do Windows (rede privada).
+Neste PC: rode **GERAR-LINK-DA-PAGINA.bat** e abra o link. "Link inválido" = o link já foi usado (é de uso único): gere outro. Em outro aparelho: `PAGINA_REDE` precisa estar ligado, ele precisa estar na mesma rede do PC, e o **Node.js** precisa estar liberado no Firewall do Windows (rede privada).
 </details>
 
 <details>
 <summary><b>O microfone da página não funciona</b></summary>
 
-Neste PC: permita o microfone quando o navegador perguntar (cadeado ao lado do endereço → Microfone → Permitir). Em outro aparelho: faça o passo da flag `unsafely-treat-insecure-origin-as-secure` e recarregue. A página precisa mostrar "🎙️ Microfone".
+Neste PC: permita o microfone quando o navegador perguntar (cadeado ao lado do endereço → Microfone → Permitir). Em outro aparelho: use o endereço **https** (`PAGINA_REDE=https`) e aceite o certificado uma vez; em http comum o Chrome bloqueia o microfone. A página precisa mostrar "🎙️ Microfone".
 </details>
 
 <details>

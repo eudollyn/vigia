@@ -1,3 +1,4 @@
+// Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // Letras temporizadas para o modo musica. Nenhum historico de faixas e gravado.
 const UA = 'Vigia/1.0 (+https://github.com/eudollyn/vigia)';
 const cache = new Map(), inflight = new Map();
@@ -68,8 +69,10 @@ export function escolherFlexivel(records, m) {
   const vivo = ehAoVivo(m.titulo) || ehAoVivo(m.album);
   const score = r => -dif(r) + (m.album && norm(r.albumName) === norm(m.album) ? 6 : 0) + (ehAoVivo(r.trackName) || ehAoVivo(r.albumName) ? (vivo ? 4 : -4) : 0);
   ok.sort((a, b) => score(b) - score(a));
-  // Diferenca grande de duracao quase sempre e outra gravacao: a letra sairia fora do tempo.
-  return d && dif(ok[0]) > 15 ? null : ok[0];
+  // O Spotify as vezes tem uma edicao 10-40 s mais curta que todas as do LRCLIB (intro/final cortados):
+  // melhor mostrar como "versao aproximada" (a pagina tem - e + para ajustar) do que nada.
+  // Diferenca muito grande (ex.: 3:42 contra 9:34) e outra gravacao: a letra sairia fora do tempo.
+  return d && dif(ok[0]) > 45 ? null : ok[0];
 }
 async function pedir(endpoint, query) {
   if (Date.now() < bloqueadoAte) throw new Error('limite');

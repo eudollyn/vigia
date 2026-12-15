@@ -1,3 +1,4 @@
+// Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // Dicionário de FALA para o "internetês" brasileiro: abreviações de WhatsApp, risadas e letras esticadas.
 // Não muda o texto na tela nem o que vai para a IA: só o que a voz fala.
 // Gírias regionais (uai, trem, oxe, bah, mano, piá, bolado, armaria…) são palavras normais e a voz já lê bem;

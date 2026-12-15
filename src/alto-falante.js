@@ -1,21 +1,25 @@
 // Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // Alto-falante e microfone pela rede: o notebook abre uma página no navegador,
 // toca as falas do Vigia e, quando o Vigia pede, grava a sua voz e manda de volta.
-// Sem instalar nada no notebook. Protegido por uma chave na URL (só quem tem o link acessa).
-import http from 'node:http';
+// Sem instalar nada no notebook. Acesso: link de uso único → cookie de sessão (src/pagina-acesso.js); por padrão só
+// neste PC (127.0.0.1); pela rede só com PAGINA_REDE=https (certificado próprio) ou http (sem criptografia).
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { config, DADOS } from './config.js';
-import { log, verificarCancelado, cancelarTudo, Cancelado } from './avisos.js';
+import { log, verificarCancelado, cancelarTudo, Cancelado, marcarAtividade, vigiarResposta } from './avisos.js';
 import { tratarMusica } from './musica.js';
+import { criarAcesso, iniciarServidores, basesDaPagina, gerarLinkDaPagina, ipsDaRede } from './pagina-acesso.js';
+import { garantirCertificado } from './certificado.js';
 
-const ARQ_CHAVE = path.join(DADOS, 'alto-falante-chave.txt');
-let chave;
-try { chave = fs.readFileSync(ARQ_CHAVE, 'utf8').trim(); } catch {}
-if (!chave) { chave = crypto.randomBytes(9).toString('base64url'); fs.writeFileSync(ARQ_CHAVE, chave); }
+const acesso = criarAcesso({
+  pasta: DADOS, log,
+  sessaoMs: Math.max(1, config.paginaSessaoDias) * 24 * 3600e3,
+  linkMs: Math.max(1, config.paginaLinkMinutos) * 60e3,
+});
+if (acesso.chaveTrocada) log('página: chave do aparelho trocada por uma de 32 bytes. No notebook, baixe e rode de novo o "Ligar o PC" e o "Leitor de música".');
+let certificado = null; // { cert, key, impressao, sha256, arquivoCert } com PAGINA_REDE=https
 
 const clientes = [];                 // { res, mic } conexões abertas (páginas de notebook), a última é a mais nova
 const audios = new Map();            // id → caminho do WAV
@@ -28,6 +32,7 @@ export const aoComando = (fn) => ouvintesComando.push(fn);
 /** dispara um comando como se tivesse vindo da página (usado quando a escuta depois de um aviso ouve outro comando) */
 export function dispararComando(c, t) {
   log(`comando de voz: ${c} ("${t}") [da escuta do aviso]`);
+  if (!['cancela', 'ate-amanha', 'abrir-link'].includes(c)) vigiarResposta(`comando ${c} ("${String(t).slice(0, 60)}")`, ['assistente', 'perguntar'].includes(c) ? 60_000 : 40_000);
   for (const fn of ouvintesComando) Promise.resolve(fn(c, t)).catch((e) => log(`comando ${c}: ${e.message}`));
 }
 /** fn() quando um notebook conecta na página */
@@ -40,12 +45,23 @@ export function mostrarAviso(a) {
 /** Há um notebook conectado com microfone liberado? */
 export const temMic = () => clientes.some((c) => c.mic);
 
-/** Link da página no PRÓPRIO PC (localhost: o navegador libera o microfone sem configurar nada). */
-export const linkLocal = () => `http://localhost:${config.altoFalantePorta}/?k=${chave}`;
-/** Links para abrir a página em OUTRO aparelho da mesma rede (notebook, tablet…). */
-export function enderecos() {
-  const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
-  return ips.map((ip) => `http://${ip}:${config.altoFalantePorta}/?k=${chave}`);
+const bases = () => basesDaPagina({ modo: config.paginaRede, porta: config.altoFalantePorta, portaHttps: config.paginaHttpsPorta });
+/** Endereço da página no PRÓPRIO PC (localhost: o navegador libera o microfone sem configurar nada). Sem segredo. */
+export const linkLocal = () => `${bases().local}/`;
+/** Endereços da página para OUTRO aparelho da mesma rede (vazio com o modo rede desligado). Sem segredo. */
+export const enderecos = () => bases().rede.map((b) => `${b}/`);
+/** Gera um link de uso único novo (o anterior deixa de valer) e atualiza dados/LINK-DA-PAGINA.txt. → { local, rede: [] } */
+export const novoLinkDeAcesso = () => gerarLinkDaPagina(acesso, DADOS, bases(), config.paginaLinkMinutos);
+/** Dados para os programas do notebook (Leitor de música, Ligar o PC); null com o modo rede desligado. */
+export function acessoNotebook() {
+  if (config.paginaRede === '0') return null;
+  const https = config.paginaRede === 'https';
+  return {
+    chave: acesso.chave, https,
+    porta: https ? config.paginaHttpsPorta : config.altoFalantePorta,
+    impressao: https && certificado ? certificado.impressao : '',
+    certificado: https && certificado ? certificado.arquivoCert : null,
+  };
 }
 
 // ---------- rascunho editável: a mensagem aparece numa caixa na página, com "Enviar" e "Cancelar" ----------
@@ -108,6 +124,7 @@ export async function ouvirRemoto(opcoes = {}) {
 function ouvirRemoto0({ esperaMs = 7000, silencioMs = 1400, maxMs = 20000, gravar = false, pausas = false, automatico = false } = {}) {
   const c = [...clientes].reverse().find((x) => x.mic);
   if (!c) return Promise.resolve(null);
+  if (!automatico) marcarAtividade();
   const id = crypto.randomBytes(6).toString('hex');
   return new Promise((resolve) => {
     // a página devolve TEXTO pronto (reconhecimento do Chrome), um WAV (para o Gemini) ou, com gravar, a GRAVAÇÃO (webm/opus)
@@ -118,7 +135,12 @@ function ouvirRemoto0({ esperaMs = 7000, silencioMs = 1400, maxMs = 20000, grava
         return resolve(r.gravacao.length > 2000 ? r : null);
       }
       if (r && typeof r === 'object' && 'texto' in r) {
-        if (!r.texto) log('voz: o Chrome do notebook não reconheceu fala (página nova)');
+        if (!r.texto) {
+          const motivo = { 'not-allowed': 'microfone bloqueado no Chrome', 'service-not-allowed': 'serviço de voz do Chrome recusou',
+            'audio-capture': 'nenhum microfone funcionando', network: 'sem internet para o reconhecimento', aborted: 'escuta interrompida' };
+          const erros = r.erro ? r.erro.split(',').filter(Boolean) : [];
+          log(`voz: o Chrome do notebook não reconheceu fala${erros.length ? ' — erro: ' + erros.map((e) => motivo[e] ? `${e} (${motivo[e]})` : e).join(', ') : ' (silêncio)'}`);
+        }
         return resolve(r.texto ? { texto: r.texto } : null);
       }
       if (r) log(`voz: recebi áudio gravado do notebook (${r.length} bytes; página ANTIGA? aperte F5 no notebook)`);
@@ -132,13 +154,22 @@ function ouvirRemoto0({ esperaMs = 7000, silencioMs = 1400, maxMs = 20000, grava
 
 // Página do notebook: src/pagina.html (relida a cada acesso, para mudanças valerem sem reiniciar)
 const PAGINA_ARQ = new URL('./pagina.html', import.meta.url);
+const ROTAS_ARQ = new URL('./rotas-voz.js', import.meta.url);
+// a página recebe os comandos de voz de src/rotas-voz.js (os mesmos do Page Up), colados no lugar do marcador
+const montarPagina = () => fs.readFileSync(PAGINA_ARQ, 'utf8').replace('/*ROTAS_VOZ*/', () => fs.readFileSync(ROTAS_ARQ, 'utf8').replace(/^export /gm, ''));
 
-export function iniciarAltoFalante() {
-  const srv = http.createServer((req, res) => {
-    const url = new URL(req.url, 'http://x');
-    if (url.searchParams.get('k') !== chave) { res.writeHead(403).end('Link sem a chave. Use o endereço de dados/LINK-DA-PAGINA.txt.'); return; }
-    if (url.pathname === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(fs.readFileSync(PAGINA_ARQ)); return; }
-    if (tratarMusica(req, res, url)) return; // mini player (src/musica.js)
+// Rotas da página, chamadas só depois de src/pagina-acesso.js conferir a sessão (ou a chave do aparelho).
+function rotas(req, res, url) {
+    if (url.pathname === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(montarPagina()); return; }
+    if (tratarMusica(req, res, url, acessoNotebook)) return; // mini player (src/musica.js)
+    // link de uso único para outro aparelho (aba Configurações; atalho "Vigia" do notebook, com a chave no cabeçalho)
+    if (url.pathname === '/sessao/link' && req.method === 'POST') {
+      const l = novoLinkDeAcesso();
+      log('página: link de acesso de uso único gerado (o anterior deixou de valer)');
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+        .end(JSON.stringify({ local: l.local, rede: l.rede, modo: config.paginaRede, minutos: config.paginaLinkMinutos }));
+      return;
+    }
     if (url.pathname === '/eventos') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       res.write('retry: 3000\n\n');
@@ -216,6 +247,7 @@ export function iniciarAltoFalante() {
       res.writeHead(204).end();
       if (['ate-amanha', 'cancela', 'responda', 'enviar', 'enviar-audio', 'lembrete', 'leia', 'leia-email', 'ouca-audio', 'leia-de', 'ouca-de', 'responda-de', 'hora', 'clima', 'emails', 'repete', 'abrir-link', 'silenciar', 'dessilenciar', 'perguntar', 'assistente', 'cobrar', 'usar-sugestao','encaminhar', 'recado'].includes(c)) {
         log(`comando de voz: ${c} ("${t}")`);
+        if (!['cancela', 'ate-amanha', 'abrir-link'].includes(c)) vigiarResposta(`comando ${c} ("${t.slice(0, 60)}")`, ['assistente', 'perguntar'].includes(c) ? 60_000 : 40_000);
         for (const fn of ouvintesComando) Promise.resolve(fn(c, t)).catch((e) => log(`comando ${c}: ${e.message}`));
       }
       return;
@@ -227,8 +259,10 @@ export function iniciarAltoFalante() {
     }
     // instalador do "Ligar o PC" para o notebook, já com os dados deste PC
     if (url.pathname === '/notebook/ligar-pc.zip') {
+      const info = acessoNotebook();
+      if (!info) { res.writeHead(409, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Ligue o acesso pela rede (Configurações > Página > PAGINA_REDE) e reinicie o Vigia antes de instalar no notebook.'); return; }
       import('./ligar-pc.js').then(async ({ montarLigarPc }) => {
-        const zip = await montarLigarPc(chave);
+        const zip = await montarLigarPc(info);
         if (!zip) { res.writeHead(500).end('Não consegui montar o instalador.'); return; }
         log('alto-falante: instalador do "Ligar o PC" baixado');
         res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="Vigia-Ligar-o-PC.zip"', 'Cache-Control': 'no-store' });
@@ -245,7 +279,7 @@ export function iniciarAltoFalante() {
         const tipo = String(req.headers['content-type'] || '');
         let texto = ''; try { texto = decodeURIComponent(String(req.headers['x-texto'] || '')).slice(0, 2000); } catch {}
         esperando.get(m[1])?.(
-          tipo.startsWith('text/plain') ? { texto: corpo.toString('utf8').trim().slice(0, 2000) }
+          tipo.startsWith('text/plain') ? { texto: corpo.toString('utf8').trim().slice(0, 2000), erro: String(req.headers['x-erro'] || '').replace(/[^\w,-]/g, '').slice(0, 200) }
           : tipo.startsWith('audio/webm') ? { gravacao: corpo, texto }
           : corpo);
         res.writeHead(204).end();
@@ -253,18 +287,33 @@ export function iniciarAltoFalante() {
       return;
     }
     res.writeHead(404).end();
-  });
-  srv.on('error', (e) => log(`alto-falante: não abriu a porta ${config.altoFalantePorta} (${e.message})`));
-  srv.listen(config.altoFalantePorta, '0.0.0.0', () => {
-    log(`página do Vigia neste PC → ${linkLocal()}`);
-    for (const u of enderecos()) log(`página do Vigia em outro aparelho da rede → ${u}`);
-    fs.writeFileSync(path.join(DADOS, 'LINK-DA-PAGINA.txt'),
-      `Neste PC:\n${linkLocal()}\n\nEm outro aparelho da mesma rede (notebook, tablet):\n${enderecos().join('\n')}\n`);
-    // ABRIR_PAGINA=1 (quem usa tudo no mesmo PC): se nenhuma página conectar em 12 s, abre no navegador deste PC
-    if (config.abrirPagina) setTimeout(() => {
-      if (clientes.length) return;
-      log('página do Vigia: abrindo no navegador deste PC');
-      spawn('rundll32.exe', ['url.dll,FileProtocolHandler', linkLocal()], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    }, 12_000);
+}
+
+export function iniciarAltoFalante() {
+  if (config.paginaRede === 'https') {
+    try {
+      certificado = garantirCertificado(path.join(DADOS, 'pagina-https'), ipsDaRede());
+      if (certificado.novo) log(`página: certificado próprio gerado (SHA-256 ${certificado.sha256}). No notebook, rode de novo o instalador do "Ligar o PC" para confiar nele.`);
+    } catch (e) { log(`página: não consegui gerar o certificado HTTPS (${e.message}); a página fica só neste PC`); }
+  }
+  if (config.paginaRede === 'http') log('página: ATENÇÃO, acesso pela rede SEM criptografia (PAGINA_REDE=http). Qualquer aparelho no mesmo Wi-Fi pode ver o tráfego. Prefira PAGINA_REDE=https.');
+  let primeiro = true;
+  iniciarServidores({
+    acesso, tratar: rotas, modo: config.paginaRede, porta: config.altoFalantePorta, portaHttps: config.paginaHttpsPorta, certificado,
+    aoErro: (e, proto, p) => log(`alto-falante: não abriu a porta ${p} (${proto}: ${e.message})`),
+    aoOuvir: ({ protocolo, host, porta }) => {
+      log(`página do Vigia: ${protocolo.toUpperCase()} em ${host}:${porta}${host === '127.0.0.1' ? ' (só este PC)' : ' (rede local)'}`);
+      if (!primeiro) return;
+      primeiro = false;
+      novoLinkDeAcesso();
+      log(`página do Vigia neste PC → ${linkLocal()} (link de acesso de uso único em dados/LINK-DA-PAGINA.txt)`);
+      for (const u of enderecos()) log(`página do Vigia em outro aparelho da rede → ${u}`);
+      // ABRIR_PAGINA=1 (quem usa tudo no mesmo PC): se nenhuma página conectar em 12 s, abre no navegador deste PC
+      if (config.abrirPagina) setTimeout(() => {
+        if (clientes.length) return;
+        log('página do Vigia: abrindo no navegador deste PC');
+        spawn('rundll32.exe', ['url.dll,FileProtocolHandler', novoLinkDeAcesso().local], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      }, 12_000);
+    },
   });
 }

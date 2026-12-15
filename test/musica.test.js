@@ -26,3 +26,19 @@ test('música, capa só quando muda, e botões entregues uma vez', () => {
   receberDoNotebook({ ativo: false });
   assert.deepEqual(estadoMusica(), { instalado: true, ativo: false, capa: null });
 });
+
+test('volume: botões vão para o notebook e o nível volta para a página', async () => {
+  assert.equal(comandoMusica('volume-mais'), true);
+  assert.equal(comandoMusica('volume-menos'), true);
+  const r = receberDoNotebook({ ativo: true, titulo: 'Canção Fictícia', tocando: true, capaId: 'v|o|l', volume: 40 });
+  assert.deepEqual(r.comandos, ['volume-mais', 'volume-menos']);
+  assert.equal(estadoMusica().volume, 40);
+  receberDoNotebook({ ativo: true, titulo: 'Canção Fictícia', capaId: 'v|o|l', volume: 250 });
+  assert.equal(estadoMusica().volume, undefined); // valor inválido (ou leitor antigo): sem número
+  const { comandoMusicaVoz } = await import('../src/rotas-voz.js');
+  assert.equal(comandoMusicaVoz('aumenta a musica', false), 'aumentar');
+  assert.equal(comandoMusicaVoz('abaixa o volume um pouco', false), 'abaixar');
+  assert.equal(comandoMusicaVoz('mais alto', true), 'aumentar');
+  assert.equal(comandoMusicaVoz('aumenta', false), null); // sem "Vigia" nem "música/volume": não mexe
+  receberDoNotebook({ ativo: false });
+});

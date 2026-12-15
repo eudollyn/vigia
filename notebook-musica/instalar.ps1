@@ -4,6 +4,12 @@ $ErrorActionPreference = 'Stop'
 $origem  = Split-Path -Parent $MyInvocation.MyCommand.Path
 $destino = Join-Path $env:LOCALAPPDATA 'VigiaMusica'
 New-Item -ItemType Directory -Force $destino | Out-Null
+# fecha o leitor que já está rodando (senão a versão nova vê a antiga aberta e sai sem fazer nada)
+try { Stop-ScheduledTask -TaskName 'Vigia - Leitor de música' -ErrorAction SilentlyContinue } catch {}
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -like '*VigiaMusica\musica.ps1*' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 800
 Copy-Item (Join-Path $origem 'musica.ps1') $destino -Force
 $script = Join-Path $destino 'musica.ps1'
 Unblock-File $script -ErrorAction SilentlyContinue

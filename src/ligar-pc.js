@@ -1,6 +1,6 @@
 // Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // Monta o instalador do "Ligar o PC" (roda no NOTEBOOK) já preenchido com os dados deste PC:
-// endereço físico (MAC) da placa de rede, IP, porta e o link do Vigia. Servido em /notebook/ligar-pc.zip?k=...
+// endereço físico (MAC) da placa de rede, IP, porta e a chave do aparelho (vai no cabeçalho, nunca na URL). Servido em /notebook/ligar-pc.zip
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,13 +29,14 @@ const FALAS = {
   'nao-ligou.wav': 'O PC não ligou. Confira se ele está na tomada e no cabo de rede.',
 };
 
-/** Gera dados/ligar-pc.zip e devolve o caminho (ou null). */
-export async function montarLigarPc(chave) {
+/** Gera dados/ligar-pc.zip e devolve o caminho (ou null).
+ *  info = { chave, https, porta, impressao, certificado } (src/alto-falante.js acessoNotebook). */
+export async function montarLigarPc(info) {
   const placa = placaLocal();
-  if (!placa) return null;
+  if (!placa || !info?.chave) return null;
   const valores = {
-    MAC: placa.mac, IP: placa.ip, PORTA: String(config.altoFalantePorta), BROADCAST: placa.broadcast,
-    LINK: `http://${placa.ip}:${config.altoFalantePorta}/?k=${chave}`,
+    MAC: placa.mac, IP: placa.ip, PORTA: String(info.porta || config.altoFalantePorta), BROADCAST: placa.broadcast,
+    PROTOCOLO: info.https ? 'https' : 'http', CHAVE: info.chave, IMPRESSAO: info.impressao || '',
   };
   const pasta = path.join(DADOS, 'ligar-pc');
   fs.rmSync(pasta, { recursive: true, force: true });
@@ -50,6 +51,8 @@ export async function montarLigarPc(chave) {
   for (const [nome, texto] of Object.entries(FALAS)) {
     try { const wav = await gerarAudioArquivo(texto); if (wav) fs.copyFileSync(wav, path.join(pasta, nome)); } catch {}
   }
+  // certificado próprio da página (HTTPS): o instalador oferece confiar nele no Windows do notebook
+  if (info.certificado && fs.existsSync(info.certificado)) fs.copyFileSync(info.certificado, path.join(pasta, 'vigia-pagina.cer'));
   const icone = new URL('../assets/vigia.ico', import.meta.url);
   if (fs.existsSync(icone)) fs.copyFileSync(icone, path.join(pasta, 'vigia.ico'));
   const zip = path.join(DADOS, 'ligar-pc.zip');

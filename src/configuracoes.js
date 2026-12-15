@@ -28,7 +28,14 @@ export const CAMPOS = [
   { grupo: 'Avisos', chave: 'SEMPRE_AVISAR', rotulo: 'Sempre avisar, mesmo silenciado no WhatsApp (nomes separados por vírgula)' },
   { grupo: 'Avisos', chave: 'PRIORIDADE', rotulo: 'Prioridade: nunca vão para o resumo e vêm primeiro no bom dia (nomes separados por vírgula)' },
   { grupo: 'Avisos', chave: 'PRIVADOS', rotulo: 'Contatos privados (não lê o conteúdo)' },
+  { grupo: 'Avisos', chave: 'AGRUPAR_SEGUNDOS', rotulo: 'Segundos esperando a pessoa parar de digitar antes de avisar', padrao: '3' },
+  { grupo: 'Avisos', chave: 'LEMBRAR_PENDENCIAS', rotulo: 'Horas para avisar quem espera resposta, em dias úteis (ex.: 11,16; 0 desliga)', padrao: '11,16' },
+  { grupo: 'Inteligência', chave: 'ASSISTENTE_FERRAMENTAS', rotulo: 'Assistente usa as funções do Vigia: busca, lembretes, música, preparar mensagem (1 liga, 0 desliga)', padrao: '1', opcoes: ['1', '0'] },
   { grupo: 'Avisos', chave: 'RESUMO_BAIXA_MIN', rotulo: 'Resumo de grupos a cada (minutos)' },
+  { grupo: 'Página', chave: 'PAGINA_REDE', rotulo: 'Acesso pela rede (notebook, tablet). (padrão) = só este PC, o mais seguro. "https" = outros aparelhos da rede, com criptografia e certificado próprio (o navegador avisa na 1ª vez). "http" = SEM criptografia: qualquer pessoa no mesmo Wi-Fi pode ver e ouvir o que passa pela página; evite. Vale depois de reiniciar o Vigia.', opcoes: ['https', 'http'] },
+  { grupo: 'Página', chave: 'PAGINA_HTTPS_PORTA', rotulo: 'Porta do HTTPS na rede', padrao: '8766' },
+  { grupo: 'Página', chave: 'PAGINA_SESSAO_DIAS', rotulo: 'Dias que um aparelho fica conectado depois de abrir o link', padrao: '30' },
+  { grupo: 'Página', chave: 'PAGINA_LINK_MINUTOS', rotulo: 'Minutos que o link de uso único vale', padrao: '60' },
   { grupo: 'Envios', chave: 'LIMITE_ENVIOS_HORA', rotulo: 'Limite de envios por hora (ChatGPT)', padrao: '30', naHora: true },
 ];
 const PERMITIDAS = new Set(CAMPOS.map((c) => c.chave));

@@ -11,31 +11,48 @@ const NUVEM = (process.env.MEMORIA_PASTA || '').trim();
 const CONTEXTO_MS = 15 * 60_000; // a conversa "continua" por 15 min sem falar nada
 const MAX_TURNOS = 12;
 
+// O drive da nuvem depende da internet e do rclone: desmontado ou com a internet caída, mexer nele de forma
+// síncrona travava o Vigia inteiro por 5 a 40 s a cada PageUp. Agora ele é testado fora da thread principal
+// (no máximo 3 s) e o resultado fica guardado; a memória só usa o drive quando o último teste passou.
+let nuvemOk = false, testando = false;
+async function testarNuvem() {
+  if (testando) return nuvemOk; // teste anterior ainda preso no drive: não empilha outro
+  testando = true;
+  const teste = (async () => { await fs.promises.mkdir(NUVEM, { recursive: true }); await fs.promises.access(NUVEM, fs.constants.W_OK); return true; })().catch(() => false);
+  teste.finally(() => { testando = false; });
+  let t; const prazo = new Promise((ok) => { t = setTimeout(() => ok(false), 3000); });
+  nuvemOk = await Promise.race([teste, prazo]); clearTimeout(t);
+  sincronizar();
+  return nuvemOk;
+}
 function pasta() {
-  for (const p of [NUVEM, LOCAL].filter(Boolean)) {
-    try { fs.mkdirSync(p, { recursive: true }); fs.accessSync(p, fs.constants.W_OK); return p; } catch {}
-  }
+  if (nuvemOk) return NUVEM;
+  try { fs.mkdirSync(LOCAL, { recursive: true }); } catch {}
   return LOCAL;
 }
 let dir = pasta();
+testarNuvem();
+setInterval(testarNuvem, 30_000).unref();
+export const testarTeleDisco = testarNuvem;
 export const ondeEsta = () => dir;
 
 const arqFatos = () => path.join(dir, 'fatos.json');
 // cópia de segurança no PC (dados/memoria/copia): o drive da nuvem já "perdeu" um arquivo recém-gravado
 const COPIA = path.join(LOCAL, 'copia');
 const copiaDe = (arq) => path.join(COPIA, path.basename(arq));
-// o drive da nuvem às vezes volta um arquivo para uma versão antiga: vale a versão MAIS NOVA entre ele e a cópia do PC
+// O drive da nuvem às vezes volta um arquivo para uma versão antiga (até com data nova): quem manda é a cópia do PC.
+// O drive da nuvem vira cópia de segurança: só é lido quando o PC ainda não tem o arquivo, e é corrigido quando diverge.
 function lerJson(arq, padrao) {
-  const versoes = [];
-  for (const a of [arq, copiaDe(arq)]) {
-    try { versoes.push({ a, t: fs.statSync(a).mtimeMs, v: JSON.parse(fs.readFileSync(a, 'utf8')) }); } catch {}
+  const ler = (a) => { try { return JSON.parse(fs.readFileSync(a, 'utf8')); } catch { return undefined; } };
+  const local = ler(copiaDe(arq));
+  const nuvem = arq === copiaDe(arq) ? undefined : ler(arq);
+  if (local === undefined) {
+    if (nuvem === undefined) return padrao;
+    try { fs.mkdirSync(COPIA, { recursive: true }); gravarOriginal(copiaDe(arq), JSON.stringify(nuvem, null, 1)); } catch {}
+    return nuvem;
   }
-  if (!versoes.length) return padrao;
-  versoes.sort((x, y) => y.t - x.t);
-  const nova = versoes[0];
-  // conserta a versão velha (para o drive da nuvem voltar a ficar igual)
-  if (versoes[1] && JSON.stringify(versoes[1].v) !== JSON.stringify(nova.v)) { try { gravarOriginal(versoes[1].a, JSON.stringify(nova.v, null, 1)); } catch {} }
-  return nova.v;
+  if (nuvem !== undefined && JSON.stringify(nuvem) !== JSON.stringify(local)) { try { gravarOriginal(arq, JSON.stringify(local, null, 1)); } catch {} }
+  return local;
 }
 const gravarOriginal = fs.writeFileSync.bind(fs);
 function gravarJson(arq, conteudo) {
@@ -71,6 +88,11 @@ export function lembrarFato(texto, extra = {}) {
   if (!texto || texto.split(/\s+/).length < 3) return null;
   // nunca guardar senha, chave ou token (a memória fica no drive da nuvem)
   if (/\b(senha|password|token|chave (de )?api|api key|pin|cvv|cart[aã]o)\b/i.test(texto)) return null;
+  // lixo do reconhecimento de voz ("aí ó ...", "tipo assim ..."), frase sem conteúdo ou pedaço de comando
+  const n = norm(texto);
+  if (/^(ai|o|oh|e|eh|tipo|ne|hum|ah|uai|po|pois|entao|bom|olha|ok)\b/.test(n) && n.split(/\s+/).filter((w) => w.length >= 4).length < 3) return null;
+  if (n.split(/\s+/).filter((w) => w.length >= 4).length < 2) return null;
+  if (/^(vigia\b|manda|mande|responde|responda|leia|le\b|cancela|para de)/.test(n)) return null;
   const lista = fatos();
   if (lista.some((f) => f.texto.toLowerCase() === texto.toLowerCase())) return texto;
   lista.push({ texto, quando: new Date().toISOString(), ...extra });

@@ -70,11 +70,10 @@ function ipsLocais() {
   }
   return ips;
 }
-function linkNotebook(porta) {
-  const arq = path.join(DADOS, 'alto-falante-chave.txt');
-  let chave = ''; try { chave = fs.readFileSync(arq, 'utf8').trim(); } catch {}
-  if (!chave) { chave = crypto.randomBytes(9).toString('base64url'); fs.writeFileSync(arq, chave); }
-  return { local: `http://localhost:${porta}/?k=${chave}`, rede: ipsLocais().map((ip) => `http://${ip}:${porta}/?k=${chave}`) };
+// A página não usa mais chave no endereço: cada aparelho entra por um link de USO ÚNICO (GERAR-LINK-DA-PAGINA.bat ou
+// Configurações > Acesso de outros aparelhos) e fica com uma sessão própria. Aqui só mostramos os endereços (sem chave).
+function linkNotebook(porta, portaHttps) {
+  return { local: `http://localhost:${porta}/`, rede: ipsLocais().map((ip) => `https://${ip}:${portaHttps}/`) };
 }
 const temFfmpeg = () => spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status === 0;
 function estado() {
@@ -83,7 +82,7 @@ function estado() {
   for (const s of SEGREDOS) { valores[s + '_DEFINIDA'] = Boolean(v[s]); delete valores[s]; }
   return {
     valores, envExiste: fs.existsSync(ENV), vigiaRodando: vigiaRodando(), whatsapp: whatsappSalvo(), ffmpeg: temFfmpeg(),
-    node: process.version, pagina: linkNotebook(Number(v.ALTO_FALANTE_PORTA) || 8765), inicioWindows: tarefaExiste(),
+    node: process.version, pagina: linkNotebook(Number(v.ALTO_FALANTE_PORTA) || 8765, Number(v.PAGINA_HTTPS_PORTA) || 8766), inicioWindows: tarefaExiste(),
   };
 }
 function tarefaExiste() {

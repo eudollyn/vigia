@@ -67,6 +67,11 @@ export const config = {
   // Onde a voz toca: notebook (página aberta no navegador; sem ela, toca no PC), pc, ou ambos
   saidaVoz: (e.SAIDA_VOZ || 'notebook').trim().toLowerCase(),
   altoFalantePorta: num(e.ALTO_FALANTE_PORTA, 8765),
+  // página pela rede: '0' só este PC (padrão), 'https' rede com certificado próprio, 'http' rede sem criptografia
+  paginaRede: ['https', 'http'].includes(String(e.PAGINA_REDE || '').trim().toLowerCase()) ? String(e.PAGINA_REDE).trim().toLowerCase() : '0',
+  paginaHttpsPorta: num(e.PAGINA_HTTPS_PORTA, 8766),
+  paginaSessaoDias: num(e.PAGINA_SESSAO_DIAS, 30),
+  paginaLinkMinutos: num(e.PAGINA_LINK_MINUTOS, 60),
   // Atalho de teclado global que corta a fala na hora (igual a dizer "cancela"). 0 = desligado.
   // vazio = padrão; para desligar, use 0
   atalhoCancelar: (e.ATALHO_CANCELAR || 'PageDown').trim(),
@@ -97,7 +102,9 @@ export const config = {
   // mensagens picadas: junta as seguidas da mesma conversa até a pessoa ficar X s sem mandar nada (máximo 1 min)
   // 1 = usa a página do Vigia NESTE PC: abre sozinha no navegador quando o Vigia liga (0 = página em outro aparelho)
   abrirPagina: num(e.ABRIR_PAGINA, 1) === 1,
-  agruparMs: num(e.AGRUPAR_SEGUNDOS, 20) * 1000,
+  // espera só 3 s de silêncio para juntar o que chega no mesmo instante (antes 20 s atrasavam o aviso);
+  // o que a pessoa mandar depois do aviso fica na tela e entra no "mandou mais N mensagens" da pausa
+  agruparMs: num(e.AGRUPAR_SEGUNDOS, 3) * 1000,
   // depois de avisar alguém, não fala de novo dessa pessoa por X min (só tela); no fim: "mandou mais N mensagens"
   pausaPessoaMs: num(e.PAUSA_MESMA_PESSOA_MIN, 2) * 60_000,
   janelaMs: num(e.JANELA_SEGUNDOS, 7) * 1000,      // quanto tempo espera o "responda" depois do aviso

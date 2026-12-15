@@ -340,6 +340,22 @@ export function tirarInstrucao(texto) {
 }
 
 async function confirmarEEnviar(item, texto, { dizer, enviar, verbo }) {
+  // "responde a Minhoca" dito como RESPOSTA ao aviso de outra pessoa é comando, não mensagem (virava "A minhoca.")
+  const cmd = /^\W*(vigia\W+)?(responde|responda|responder)\s+(a|o|pro|pra|para|ao)\s+(\S+(?:\s+\S+)?)\W*$/i.exec(String(texto || '').trim());
+  if (cmd) {
+    try {
+      const { buscarDestino } = await import('./whatsapp.js');
+      const r = buscarDestino(cmd[4]);
+      const outro = r.tipo === 'ok' ? r.destino.jid !== item.jid : r.tipo === 'varios';
+      if (outro) {
+        log(`voz: "${texto}" é comando de responder outra pessoa (não mensagem para ${item.de})`);
+        // depois que esta conversa terminar (uma conversa por vez)
+        const af = await import('./alto-falante.js');
+        setTimeout(() => af.dispararComando('responda-de', texto), 1500);
+        return;
+      }
+    } catch {}
+  }
   texto = tirarInstrucao(texto);
   item = { ...item, de: semEmoji(item.de), grupo: item.grupo && semEmoji(item.grupo) };
   // o ditado do Chrome vem sem pontuação: coloca vírgulas, ponto e interrogação antes de ler de volta e enviar

@@ -1,3 +1,4 @@
+// Vigia · github.com/eudollyn/vigia · AGPL-3.0-or-later · VGA-EUD-2026 (manter este crédito em cópias e versões modificadas)
 // Grava o microfone só quando chamado (janela curta), com detecção de fala local:
 // nada é enviado se ninguém falar. Devolve um WAV (16 kHz mono) só com o trecho falado.
 import { spawn, spawnSync } from 'node:child_process';
