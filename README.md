@@ -98,6 +98,65 @@ Para mudar a configuração depois, rode o **`CONFIGURAR.bat`**. Para ligar o Vi
 
 ---
 
+## ✅ Ativar tudo, passo a passo
+
+Siga na ordem. Os passos 1 a 4 são o básico; do 5 em diante, ative só o que for usar. Tudo que é "no `.env`" também dá para mudar na página do Vigia em **⚙ Configurações** (reinicie o Vigia depois).
+
+**1. Instalar e configurar o essencial**
+1. Rode **`INSTALAR.bat`** (instala Node.js, ffmpeg e as dependências e abre o assistente).
+2. No assistente, em ordem: **Inteligência** (cole a chave grátis do Gemini e clique em *Testar*), **WhatsApp** (escaneie o QR code pelo celular: *Aparelhos conectados → Conectar aparelho*), **E-mail** (opcional; Gmail e Outlook pedem *senha de app*), **Voz**, **Pessoas e grupos** e **Sua cidade**.
+3. Em **Tudo pronto**, marque **Iniciar com o Windows** e clique em **Ligar o Vigia**.
+
+**2. Ativar a página, o som e o microfone**
+1. A página abre sozinha no navegador do PC. Se não abrir, dê dois cliques em **`GERAR-LINK-DA-PAGINA.bat`**.
+2. Clique em **Ativar som e microfone** e permita o microfone. O rodapé deve mostrar "🎙️ Microfone".
+3. Teste: diga *"Vigia, que horas são?"* ou aperte **Page Up** e fale.
+
+**3. Atalhos de teclado (já vêm ligados)**
+- **Page Up** (`ATALHO_CONVERSAR`): fala com o Vigia sem dizer "Vigia".
+- **Page Down** (`ATALHO_CANCELAR`): cala a fala na hora, em qualquer janela.
+
+**4. Transcrição e resumo de áudios**
+1. Já funciona com a chave do Gemini. Recomendado: crie também uma chave grátis em [console.groq.com](https://console.groq.com) e coloque em `GROQ_API_KEY` no `.env` (transcreve mais rápido e poupa a cota do Gemini).
+2. Pronto: áudios do WhatsApp viram texto, e áudios longos (a partir de 40 s, `AUDIOS_RESUMO_MIN_SEGUNDOS`) ganham um resumo com os pontos principais. Para resumir na mão os áudios de alguém num dia: `npm run resumir-audios -- "Nome" AAAA-MM-DD`.
+
+**5. Assistente com memória** (*"Vigia, …"*)
+- Já funciona com o Gemini. Para ter reserva quando a cota acabar, coloque também `GROQ_API_KEY`, `OPENROUTER_API_KEY` e/ou `NVIDIA_API_KEY` e ajuste a ordem em `IA_ORDEM`.
+- Quer a memória num drive da nuvem? Ponha a pasta em `MEMORIA_PASTA`. Se o drive cair, o Vigia continua com a cópia do PC e não trava.
+
+**6. Usar a página em outro aparelho (notebook, tablet)**
+1. No `.env` (ou ⚙ Configurações → Página): `PAGINA_REDE=https`. Reinicie o Vigia.
+2. Na página do PC: **⚙ Configurações → Acesso de outros aparelhos → Gerar link de uso único**.
+3. Abra o link de rede (`https://IP-DO-PC:8766/entrar?t=…`) no Chrome do outro aparelho, na mesma rede, em até 60 min. Aceite o certificado (*Avançado → Continuar*).
+4. Se o Windows do PC perguntar, permita o **Node.js** na rede privada.
+5. Opcional: `SAIDA_VOZ=notebook` e `MICROFONE_ORIGEM=notebook` para a voz e o microfone ficarem no aparelho.
+
+**7. Programas do notebook** (com a página aberta no notebook, em **⚙ Configurações → Acesso de outros aparelhos**)
+- **Ligar o PC + atalho Vigia**: baixe, extraia e rode `instalar.bat` no notebook. Cria o atalho **Vigia** (abre a página com um link novo) e liga o PC ao abrir a tampa. No PC, ative o Wake-on-LAN (veja [Ligar o PC abrindo o notebook](#-ligar-o-pc-abrindo-o-notebook-opcional)).
+- **Leitor de música**: baixe, extraia e rode `instalar.bat` no notebook. A página passa a mostrar a música que está tocando, a letra sincronizada e o volume. Ative o **🎵 Modo música** e diga *"Vigia, próxima"*, *"aumenta"*, *"abaixa"*.
+
+**8. Conector do ChatGPT (enviar pelo ChatGPT)**
+1. Crie a conta grátis no [ngrok](https://dashboard.ngrok.com) e pegue o *Authtoken* e o domínio fixo.
+2. Rode **`CONECTAR-CHATGPT.bat`** e cole os dois. O endereço fica em `LINK-DO-CHATGPT.txt`.
+3. No ChatGPT: **Configurações → Aplicativos/Conectores → Adicionar servidor MCP personalizado**, cole o endereço de **envio**, autenticação **Sem autenticação**.
+4. Arquivos para anexar vão na pasta `arquivos-para-o-gpt`.
+
+**9. Consulta pelo ChatGPT (WhatsApp e e-mail, só leitura)**
+1. No `.env`: `GPT_WHATSAPP_LEITURA=1`. Reinicie o Vigia.
+2. Adicione no ChatGPT um **segundo** conector com o endereço de **consulta** (`…/mcp-leitura?chave=…`, em `LINK-DO-CHATGPT.txt`).
+3. Com o e-mail configurado no passo 1, o mesmo conector também consulta o e-mail (pastas, busca, leitura).
+
+**10. Cotações e cobrança automática (para quem usa um agente de cotações no ChatGPT)**
+1. Faça os passos 8 e 9. O agente assina os eventos do Vigia pelo conector de consulta (resposta de fornecedor chegou, cotação enviada, conferir prazos, cobrar).
+2. Sempre que o Vigia ganhar eventos novos, no ChatGPT vá no conector de consulta e clique em **Atualizar**, para o agente enxergar.
+3. Todo dia de manhã (ou assim que o PC liga), o Vigia pede ao agente os prazos das cotações e avisa por voz as que estão **sem resposta e perto de vencer** (`COBRANCA_DIAS_ANTES`, padrão 2 dias).
+4. Diga **"cobra"**: o agente escreve a cobrança e envia pelo Vigia, e confirma quando enviou. Também dá para pedir na hora: *"Vigia, cobra o evento 300123"*, *"quem não respondeu o evento 300123?"*.
+
+**Conferir se está tudo ligado**
+Na página, o painel **⚙ Configurações → Saúde do Vigia** mostra WhatsApp, e-mail, IA, voz, memória e conector. Para testar sem esperar mensagem: `npm run teste-aviso`.
+
+---
+
 ## 🪄 Assistente de configuração
 
 <div align="center">
@@ -289,7 +348,7 @@ marcam nada como lido. O log registra só contagens, nunca o conteúdo das mensa
 | `ABRIR_PAGINA` | Abre a página do Vigia neste PC ao ligar (0 = você usa em outro aparelho) | `1` |
 | `PAGINA_REDE` | Acesso de outros aparelhos: vazio = só este PC; `https` = rede com certificado próprio; `http` = rede sem criptografia (não recomendado) | `https` |
 | `PAGINA_HTTPS_PORTA` / `PAGINA_SESSAO_DIAS` / `PAGINA_LINK_MINUTOS` | Porta do HTTPS, dias de sessão de cada aparelho e validade do link de uso único | `8766` / `30` / `60` |
-| `COBRANCA_DIAS_ANTES` | Cotações sem resposta oferecidas para cobrança até N dias antes do prazo (exige o Dot) | `2` |
+| `COBRANCA_DIAS_ANTES` | Cotações sem resposta oferecidas para cobrança até N dias antes do prazo (exige o agente de cotações no ChatGPT) | `2` |
 | `SAIDA_VOZ` | Onde a voz toca (`notebook` = na página, onde ela estiver) | `notebook` · `pc` · `ambos` |
 | `ATALHO_CANCELAR` | Atalho de teclado que corta a fala (`0` = desligado) | `PageDown` · `Ctrl+Alt+End` |
 | `MICROFONE_ORIGEM` | De onde vem a sua voz (`notebook` = microfone da página) | `notebook` · `pc` |
