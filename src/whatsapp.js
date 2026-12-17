@@ -22,6 +22,7 @@ import { transcrever } from './transcrever.js';
 import { esperaDoLote, prazoTranscricao, MAX_SEG_TRANSCREVER, precisaResumoDeAudio, resumirAudios } from './resumo-audios.js';
 import { recebeu, respondeu } from './pendencias.js';
 import { BancoWhatsApp, isoSP, telefoneDoJid } from './whatsapp-banco.js';
+import { normalizarNumeroWhatsApp } from './numero-telefone.js';
 import { criarPonteImoveis, GRUPO_IMOVEIS, INSTI_IMOVEIS } from './ponte-imoveis.js';
 
 const SESSAO = path.join(DADOS, 'whatsapp-sessao');
@@ -474,16 +475,12 @@ export function pesquisarContatos(nome) {
 
 /** Número de telefone (com ou sem +55, com espaços/traços) → jid conferido no WhatsApp, ou null. */
 export async function jidDoNumero(texto) {
-  let d = String(texto || '').replace(/\D/g, '');
-  if (d.length < 10) return null;
-  if (d.startsWith('0')) d = d.replace(/^0+/, '');
-  if (d.length === 10 || d.length === 11) d = '55' + d; // número brasileiro sem o código do país
+  // "+" explícito = número internacional (ex.: +1…) e nunca ganha o 55; sem "+", regras brasileiras de sempre (numero-telefone.js)
+  const num = normalizarNumeroWhatsApp(texto);
+  if (!num.ok) return null;
   if (!sockAtual) throw new Error('O WhatsApp do Vigia não está conectado agora.');
-  const tentativas = [d];
-  // celular brasileiro com/sem o 9 extra: o WhatsApp às vezes cadastra o número antigo
-  if (d.startsWith('55') && d.length === 13) tentativas.push(d.slice(0, 4) + d.slice(5));
-  if (d.startsWith('55') && d.length === 12) tentativas.push(d.slice(0, 4) + '9' + d.slice(4));
-  for (const n of tentativas) {
+  // celular brasileiro com/sem o 9 extra: o WhatsApp às vezes cadastra o número antigo (candidatos já incluem as variantes)
+  for (const n of num.candidatos) {
     const [r] = await sockAtual.onWhatsApp(n).catch(() => []);
     if (r?.exists) return jidNormalizedUser(r.jid);
   }

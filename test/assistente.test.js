@@ -15,6 +15,9 @@ const RAIZ_REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 
 const SCRIPT = String.raw`
 import fs from 'node:fs';
+import { mock } from 'node:test';
+// Meio-dia em Sao Paulo: os exemplos de hoje/ontem nao dependem da hora real da suite.
+mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 16, 15, 0, 0) });
 const saida = {};
 const agora = Date.now(), H = 3600_000;
 const iso = (ms) => new Date(ms).toISOString();
@@ -107,8 +110,8 @@ test('assistente: contexto, memória, cotações, lembretes e aprendizado (dados
   // .env vazio de chaves: nenhuma IA é chamada; memória numa pasta temporária (não na pasta de verdade)
   await writeFile(path.join(tmp, '.env'), `MEMORIA_PASTA=${path.join(tmp, 'memoria')}\nSAUDACAO_NOME=Teste\n`);
   await writeFile(path.join(tmp, 'teste.mjs'), SCRIPT);
-  const env = { ...process.env, MEMORIA_PASTA: path.join(tmp, 'memoria') };
-  for (const k of Object.keys(env)) if (/API_KEY|CHAVE|TOKEN|SENHA|GEMINI|GROQ|OPENROUTER/i.test(k)) delete env[k];
+  const env = { MEMORIA_PASTA: path.join(tmp, 'memoria'), TZ: 'America/Sao_Paulo' };
+  for (const k of ['SystemRoot', 'WINDIR', 'PATH', 'Path', 'TEMP', 'TMP', 'ComSpec']) if (process.env[k] !== undefined) env[k] = process.env[k];
   const out = await new Promise((ok, falha) => {
     const p = spawn(process.execPath, ['teste.mjs', dados], { cwd: tmp, env });
     let so = '', se = '';

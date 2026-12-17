@@ -12,6 +12,8 @@
     "resumir-audios": "node scripts/resumir-audios.mjs",
     "instalar-inicio": "powershell -ExecutionPolicy Bypass -File scripts/instalar-inicio.ps1",
     "remover-inicio": "powershell -ExecutionPolicy Bypass -File scripts/instalar-inicio.ps1 -Remover",
+    "baileys-patch:verificar": "node scripts/aplicar-patch-baileys.mjs --verificar",
+    "baileys-patch:aplicar": "node scripts/aplicar-patch-baileys.mjs --aplicar",
     "test": "node --test test/*.test.js"
   },
   "engines": {

@@ -19,7 +19,7 @@ test('cobrança Vale: prazos do Dot, aviso, "cobra" e resultado', async (t) => {
   await mkdir(src); await mkdir(dados);
   await writeFile(path.join(raiz, 'package.json'), '{"type":"module"}');
   await symlink(path.join(RAIZ_REPO, 'node_modules'), path.join(raiz, 'node_modules'), 'junction');
-  for (const nome of ['config.js', 'eventos-cotacao.js', 'cotacoes-voz.js', 'cobranca-vale.js', 'rotas-voz.js']) await cp(path.join(RAIZ_REPO, 'src', nome), path.join(src, nome));
+  for (const nome of ['config.js', 'eventos-cotacao.js', 'cotacoes-voz.js', 'cobranca-vale.js', 'regras-ams.js', 'rotas-voz.js']) await cp(path.join(RAIZ_REPO, 'src', nome), path.join(src, nome));
   await writeFile(path.join(src, 'avisos.js'), 'export const log = () => {}, dizer = async () => {}, naFila = async (f) => f(), notificar = () => {};');
 
   const DIA = 86_400_000, antes = Date.now() - 2 * DIA;

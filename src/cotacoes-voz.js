@@ -5,40 +5,24 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DADOS } from './config.js';
+// As regras de cálculo (situação, pendentes, seleção para cobrar) são puras e vivem em regras-ams.js (ver docs/separacao-ams.md);
+// aqui ficam a leitura do registro, o relógio real e os textos.
+import { situacaoDe, ehPendente, prepararFalaCobranca, selecionarParaCobrar } from './regras-ams.js';
 
 const ARQ = path.join(DADOS, 'eventos-cotacao.json');
 const DIA = 86_400_000;
 function ler() { try { return JSON.parse(fs.readFileSync(ARQ, 'utf8')); } catch { return { envios: {}, cotacoes: {} }; } }
-const emailDe = (s) => (String(s || '').match(/[\w.+-]+@[\w.-]+\.\w+/) || [''])[0].toLowerCase();
-const digitos = (s) => String(s || '').replace(/\D/g, '');
-const fimFone = (s) => digitos(s).slice(-8); // compara pelos 8 últimos dígitos (com ou sem 9, DDI, DDD)
 const quando = (ms) => new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const idade = (ms) => { const d = Math.floor((Date.now() - ms) / DIA); return d <= 0 ? 'hoje' : d === 1 ? 'há 1 dia' : `há ${d} dias`; };
 
 /** pedidos enviados, cada um com a resposta (se veio) */
 export function situacao({ dias = 15 } = {}) {
-  const { envios = {}, cotacoes = {} } = ler();
-  const desde = Date.now() - dias * DIA;
-  const recebidas = Object.entries(cotacoes).map(([id, c]) => ({ id, ...c }));
-  const lista = [];
-  for (const e of Object.values(envios)) {
-    const d = e.data || {}; const em = e.enviadoEm || Date.parse(d.data_hora) || 0;
-    if (!d.numero_evento || em < desde) continue;
-    const mail = emailDe(d.destinatario), fone = d.canal === 'whatsapp' ? fimFone(d.destinatario) : '';
-    if (String(d.numero_evento) === '999999' || /teste/i.test(d.nome_fornecedor || '')) continue; // envios de teste
-    // a correlação já diz para qual pedido a resposta veio (id_envio); senão, mesmo evento + mesmo contato
-    const resposta = recebidas.find((c) => (c.correlacao?.candidatos || []).some((k) => k.id_envio && k.id_envio === d.id_envio) && (c.eventos || []).includes(String(d.numero_evento)))
-      || recebidas.find((c) => (c.eventos || []).includes(String(d.numero_evento)) && (c.recebidaEm || 0) >= em - 60_000 &&
-      ((mail && emailDe(c.endereco || c.de) === mail) || (fone && fimFone(c.conversa || c.jid || '') === fone)))
-      // sem número do evento na resposta, mas do mesmo contato depois do envio
-      || recebidas.find((c) => (c.recebidaEm || 0) >= em && ((mail && emailDe(c.endereco || c.de) === mail) || (fone && fimFone(c.conversa || c.jid || '') === fone)));
-    lista.push({ idEnvio: d.id_envio, assunto: e.assunto || null, cobranca: e.cobranca || null, evento: String(d.numero_evento), fornecedor: d.nome_fornecedor || d.destinatario, canal: d.canal, destinatario: d.destinatario,
-      item: d.referencia_item || '', enviadoEm: em, respondida: Boolean(resposta), respostaEm: resposta?.recebidaEm || null });
-  }
-  return lista.sort((a, b) => a.enviadoEm - b.enviadoEm);
+  const dados = ler(); // primeiro lê o registro; só depois amostra o relógio (argumento abaixo)
+  return situacaoDe(dados, { agora: Date.now(), dias });
 }
 
-export const pendentes = (minHoras = 0) => situacao().filter((x) => !x.respondida && Date.now() - x.enviadoEm >= minHoras * 3600_000);
+// O relógio é amostrado POR ITEM (e só para itens sem resposta), como antes da extração.
+export const pendentes = (minHoras = 0) => situacao().filter((x) => ehPendente(x, () => Date.now(), minHoras));
 
 /** bloco de texto para o assistente, quando a pergunta fala de cotação/evento/fornecedor */
 export function contextoCotacoes(pergunta) {
@@ -72,12 +56,8 @@ export function fraseCobranca(minHoras = 48) {
 
 /** "cobra o evento 300123 (do fornecedor X)" → pedidos sem resposta desse evento (para montar a cobrança) */
 export function paraCobrar(fala) {
-  const num = (String(fala).match(/\b3\d{5}\b/) || [])[0];
-  const s = String(fala).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  let p = pendentes(0);
-  if (num) p = p.filter((x) => x.evento === num);
-  const porNome = p.filter((x) => s.includes(String(x.fornecedor).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/\s+/)[0]));
-  return porNome.length ? porNome : p;
+  const preparo = prepararFalaCobranca(fala); // cálculos sobre a fala ANTES de ler o registro (pendentes)
+  return selecionarParaCobrar(preparo, pendentes(0));
 }
 
 export const textoCobranca = (x) => `Bom dia! Tudo bem? Passando para saber se conseguiu ver a solicitação de cotação do evento ${x.evento}${x.item ? ` (item ${x.item})` : ''}. Fico no aguardo, obrigado!`;

@@ -287,7 +287,7 @@ async function responder({ id, method, params }, leitura) {
   return erro(-32601, 'Método não suportado: ' + method);
 }
 
-export async function iniciarConectorGPT() {
+export async function iniciarConectorGPT(opcoes = {}) {
   if (!config.gpt) return;
   fs.mkdirSync(PASTA_ARQUIVOS, { recursive: true });
   const chave = segredo(ARQ_SEGREDO, (valor) => valor.length >= 24);
@@ -329,20 +329,39 @@ export async function iniciarConectorGPT() {
     log('ChatGPT: conector pronto só neste PC (falta o token do ngrok: rode o CONECTAR-CHATGPT.bat)');
     return;
   }
-  try {
-    const ngrok = (await import('@ngrok/ngrok')).default;
-    const ouvinte = await ngrok.forward({ addr: `127.0.0.1:${config.gptPorta}`, authtoken: config.ngrokToken, ...(config.ngrokDominio ? { domain: config.ngrokDominio } : {}) });
-    const link = `${ouvinte.url()}/mcp/${chave}`;
-    fs.writeFileSync(ARQ_LINK, `Endereço do Vigia para colar no ChatGPT (chatgpt.com/plugins > Adicionar servidor MCP personalizado, Sem autenticação):\r\n\r\n${link}\r\n\r\n`
-      + 'Guarde em segredo: quem tiver este endereço consegue enviar mensagens pelo seu WhatsApp e e-mail.\r\n'
-      + (config.ngrokDominio ? '' : 'ATENÇÃO: sem NGROK_DOMINIO o endereço muda toda vez que o Vigia reinicia.\r\n')
-      + linkLeitura(ouvinte.url(), chaveLeitura), { mode: 0o600 });
-    log(`ChatGPT: conector na internet (endereço em LINK-DO-CHATGPT.txt)${config.ngrokDominio ? '' : ' — sem domínio fixo, o endereço muda a cada reinício'}`);
-  } catch (e) {
-    const msg = /authtoken|ERR_NGROK_10[57]|authentic/i.test(e.message) ? 'o token do ngrok está errado'
-      : /domain|ERR_NGROK_3(19|20)/i.test(e.message) ? 'o domínio do ngrok está errado ou não é da sua conta'
-      : /ERR_NGROK_108|already online|limited to 1/i.test(e.message) ? 'o ngrok já está ligado em outro programa (feche o outro)' : e.message;
-    fs.writeFileSync(ARQ_LINK, `O túnel do ngrok não ligou: ${msg}.\r\nRode o CONECTAR-CHATGPT.bat de novo.\r\n`);
-    log(`ChatGPT: túnel não ligou (${msg})`);
-  }
+  // Túnel: controlador isolado (src/tunel-ngrok.js) repete SÓ o forward da partida, com backoff; HTTP/MCP e WhatsApp não são tocados.
+  // Import dinâmico: sem token (ramo acima) o módulo nem é carregado. `opcoes.ngrok`/`opcoes.tunel` existem só para testes com mocks.
+  const { criarControladorTunel, CLASSES } = await import('./tunel-ngrok.js');
+  const { agendar, aleatorio, agora, tempoTentativaMs } = opcoes.tunel || {};
+  tunel = criarControladorTunel({
+    agendar, aleatorio, agora, tempoTentativaMs, log,
+    forward: async () => {
+      const ngrok = opcoes.ngrok ?? (await import('@ngrok/ngrok')).default;
+      return ngrok.forward({ addr: `127.0.0.1:${config.gptPorta}`, authtoken: config.ngrokToken, ...(config.ngrokDominio ? { domain: config.ngrokDominio } : {}) });
+    },
+    // `base` já foi validada pelo controlador (origem HTTPS) antes do estado "conectado"; aqui só se grava o link
+    aoConectar: (ouvinte, base) => {
+      const link = `${base}/mcp/${chave}`;
+      fs.writeFileSync(ARQ_LINK, `Endereço do Vigia para colar no ChatGPT (chatgpt.com/plugins > Adicionar servidor MCP personalizado, Sem autenticação):\r\n\r\n${link}\r\n\r\n`
+        + 'Guarde em segredo: quem tiver este endereço consegue enviar mensagens pelo seu WhatsApp e e-mail.\r\n'
+        + (config.ngrokDominio ? '' : 'ATENÇÃO: sem NGROK_DOMINIO o endereço muda toda vez que o Vigia reinicia.\r\n')
+        + linkLeitura(base, chaveLeitura), { mode: 0o600 });
+      log(`ChatGPT: conector na internet (endereço em LINK-DO-CHATGPT.txt)${config.ngrokDominio ? '' : ' — sem domínio fixo, o endereço muda a cada reinício'}`);
+    },
+    // texto de falha 100% fixo (sem e.message, URL, token ou chave); só escreve nos estados de falha
+    aoMudar: (st) => {
+      const c = CLASSES[st.classe];
+      if (!c) return;
+      if (st.estado === 'bloqueado') fs.writeFileSync(ARQ_LINK, `O túnel do ngrok não ligou: ${c.msg}.\r\n${c.acao}\r\n`, { mode: 0o600 });
+      else if (st.estado === 'aguardando') fs.writeFileSync(ARQ_LINK, `O túnel do ngrok ainda não ligou (${c.msg}).\r\nO Vigia tenta de novo sozinho (tentativa ${st.tentativas}); não precisa reiniciar.\r\n`, { mode: 0o600 });
+      else if (st.estado === 'liquidando') fs.writeFileSync(ARQ_LINK, `O túnel do ngrok ainda não respondeu (${c.msg}).\r\nO Vigia espera essa tentativa terminar antes de tentar de novo.\r\n`, { mode: 0o600 });
+    },
+  });
+  await tunel.iniciar();
 }
+
+let tunel = null;
+/** Estado seguro do túnel (sem URL, token ou chave), ou null se o túnel não foi iniciado. */
+export const statusTunelGPT = () => tunel?.status() ?? null;
+/** Cancela timers e fecha o listener do túnel (uso explícito; o Vigia não chama isto sozinho). */
+export const pararTunelGPT = async () => { await tunel?.parar(); };

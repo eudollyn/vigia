@@ -8,22 +8,23 @@
 import crypto from 'node:crypto';
 import { log, naFila, dizer } from './avisos.js';
 import * as E from './eventos-cotacao.js';
+// Regras puras de data/prazo/filtragem vivem em regras-ams.js (ver docs/separacao-ams.md); aqui ficam ambiente, relógio real, falas e efeitos.
+import * as R from './regras-ams.js';
 
-const DIA = 86_400_000;
-const DIAS_ANTES = Math.max(0, Math.min(10, Number(process.env.COBRANCA_DIAS_ANTES ?? 2)));
+const DIAS_ANTES = R.normalizarDiasAntes(process.env.COBRANCA_DIAS_ANTES);
 // O PC costuma ligar por volta das 8 h: tudo roda assim que o Vigia sobe (6 h e 7 h são só o mínimo, para nunca falar de madrugada).
 const HORA_PEDIDO = 6, HORA_AVISO = 7, HORA_FIM = 19;
 const ESPERA_DOT_MS = 15 * 60_000;                        // sem resposta do Dot em 15 min: avisa com os prazos que já tem
 const ESPERA_NOTEBOOK_ATE = 10;                           // fala quando o notebook conectar (você ouve); depois das 10 h fala mesmo sem ele
 const OFERTA_MS = 3 * 3_600_000;                          // "Vigia, cobra" vale por 3 h depois do aviso
-const JA_COBRADO_MS = 20 * 3_600_000;                     // não oferece de novo o que foi cobrado nas últimas 20 h
+// (a janela de 20 h "já cobrado" é R.JA_COBRADO_MS em regras-ams.js)
 
-const partesSP = (d = new Date()) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit',
-  day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]));
-export const hojeSP = (d = new Date()) => { const p = partesSP(d); return `${p.year}-${p.month}-${p.day}`; };
-const horaSP = (d = new Date()) => Number(partesSP(d).hour);
+// Preserva a coercao de instante do Intl no wrapper antigo; a regra pura exige numero/Date explicito.
+const instanteLegado = (d) => { const ms = +d; if (!Number.isFinite(ms)) throw new RangeError('Invalid time value'); return ms; };
+export const hojeSP = (d = new Date()) => R.hojeSPDe(instanteLegado(d));
+const horaSP = (d = new Date()) => R.horaSPDe(instanteLegado(d));
 /** dias corridos de hoje até o prazo (AAAA-MM-DD): 0 = hoje, 1 = amanhã, negativo = já venceu */
-export const diasAte = (prazo, hoje = hojeSP()) => Math.round((Date.parse(prazo + 'T12:00:00Z') - Date.parse(hoje + 'T12:00:00Z')) / DIA);
+export const diasAte = (prazo, hoje = hojeSP()) => R.diasAte(prazo, hoje);
 const isoSP = (ms) => { const d = new Date(ms - 3 * 3_600_000); return d.toISOString().slice(0, 19) + '-03:00'; };
 const juntar = (l) => (l.length <= 1 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}`);
 const quando = (n) => (n === 0 ? 'vence hoje' : n === 1 ? 'vence amanhã' : `vence em ${n} dias`);
@@ -37,11 +38,12 @@ async function semResposta() {
 /** Itens a oferecer: sem resposta, prazo conhecido entre hoje e DIAS_ANTES, não encerrado, não cobrado nas últimas 20 h. */
 export async function vencendo(hoje = hojeSP(), lista = null, prazos = E.prazosEventos()) {
   lista ||= await semResposta();
-  return lista.map((x) => ({ ...x, p: prazos[x.evento] }))
-    .filter((x) => x.p?.prazo && !x.p.encerrado && !x.p.naoEncontrado && diasAte(x.p.prazo, hoje) >= 0 && diasAte(x.p.prazo, hoje) <= DIAS_ANTES)
-    .filter((x) => !(x.cobranca?.pedidaEm && Date.now() - Date.parse(x.cobranca.pedidaEm) < JA_COBRADO_MS))
-    .map((x) => ({ ...x, prazo: x.p.prazo, dias: diasAte(x.p.prazo, hoje) }))
-    .sort((a, b) => a.dias - b.dias || a.evento.localeCompare(b.evento));
+  // mesma sequência de etapas; o relógio real é amostrado por item (e só quando há pedidaEm), como antes
+  return lista.map((x) => R.anexarPrazo(x, prazos))
+    .filter((x) => R.dentroDoPrazo(x, hoje, DIAS_ANTES))
+    .filter((x) => !R.cobradoRecentemente(x, () => Date.now()))
+    .map((x) => R.completarVencendo(x, hoje))
+    .sort(R.compararVencendo);
 }
 
 /** "Cotações da Vale perto de vencer sem resposta: evento 3 2 3 3 2 9 vence amanhã, falta Fornecedor X…" */

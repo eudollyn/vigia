@@ -529,3 +529,12 @@ Feito com ☕ no Brasil · Licença [AGPL-3.0](LICENSE)
 **Se o Vigia te ajudou, deixe uma ⭐ no repositório!**
 
 </div>
+
+## Fase 1: fundacoes de confiabilidade
+
+- Normalizacao de telefones internacionais e retentativa limitada do tunel ngrok na partida.
+- Regras de cotacao e cobranca extraidas em modulos puros, preservando os fluxos existentes.
+- Prototipos isolados e testes de backup SQLite, protecao de credenciais, aprovacao exata, watchdog e integridade de dependencias. Esses prototipos nao estao ativos automaticamente.
+- A auditoria de dependencias e offline; nao atesta ausencia de CVEs. Backup de dados reais, armazenamento seguro real, aprovacao autenticada e recuperacao apos a partida exigem integracao e validacao posteriores.
+
+Consulte os guias em docs/ e execute npm test para validar o codigo.
